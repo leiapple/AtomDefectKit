@@ -329,11 +329,15 @@ class BasicProperties(WorkingDirectoryMixin):
         surf_relaxed = self.relax_fire_bfgs(surf)
         bulk_relaxed = self.relax_fire_bfgs(structure)
         bulk_energy = bulk_relaxed.get_potential_energy() / len(bulk_relaxed)
+        slab_energy = surf_relaxed.get_potential_energy()
+        surface_area = np.linalg.norm(
+            np.cross(surf_relaxed.cell.array[0], surf_relaxed.cell.array[1])
+        )
 
         surface_energy = (
-            surf_relaxed.get_potential_energy() - bulk_energy * len(surf)
-        ) / (2 * surf_relaxed.get_cell()[0, 0] * surf_relaxed.get_cell()[1, 1])
-        return surface_energy * 16.0217662
+            slab_energy - bulk_energy * len(surf_relaxed)
+        ) / (2 * surface_area)
+        return float(surface_energy * 16.0217662)
 
     def calculate_phonon_dispersion(
         self,

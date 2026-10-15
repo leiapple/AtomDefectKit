@@ -11,6 +11,8 @@ wheels/
 
 # Virtual environments
 .venv
+.venv312
+.venv313
 
 # Generated test outputs
 scripts/Test_*/
@@ -24,3 +26,8 @@ docs/_build/
 
 # local test files
 local_tests
+tests
+!tests/
+tests/*
+!tests/test_fracture.py
+!tests/test_b2.py

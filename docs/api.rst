@@ -14,11 +14,15 @@ Top-level package
 Core workflows
 --------------
 
-.. automodule:: atomdefectkit.b2
+.. automodule:: atomdefectkit.basic_properties
    :members:
    :undoc-members:
 
-.. automodule:: atomdefectkit.BasicProperties
+.. automodule:: atomdefectkit.alloy_properties
+   :members:
+   :undoc-members:
+
+.. automodule:: atomdefectkit.b2
    :members:
    :undoc-members:
 
@@ -30,11 +34,11 @@ Core workflows
    :members:
    :undoc-members:
 
-.. automodule:: atomdefectkit.StackingFaults
+.. automodule:: atomdefectkit.stacking_fault
    :members:
    :undoc-members:
 
-.. automodule:: atomdefectkit.TractionSeparation
+.. automodule:: atomdefectkit.traction_separation
    :members:
    :undoc-members:
 

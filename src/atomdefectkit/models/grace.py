@@ -26,6 +26,8 @@ GRACE_MODEL_CHOICES = [
     "GRACE-2L-OAM",
     "GRACE-2L-OMAT-medium-ft-AM",
     "GRACE-2L-OMAT-large-ft-AM",
+    "GRACE-3L-OMAT-large",
+    "GRACE-3L-OMAT-large-ft-AM",
 ]
 
 _LEGACY_MODEL_MAPPING = {

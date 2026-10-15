@@ -7,6 +7,7 @@
 Current migrated components:
 
 - basic PACE-backed property and point-defect calculations
+- random substitutional BCC alloy and HEA property calculations
 - model loading through a registry-based `models/` package
 - screw dislocation setup and DD-map workflows
 - NEB-based Peierls barrier workflow
@@ -27,6 +28,126 @@ and `atomdefectkit.load_model()` follows the same general idea used in
 [MoltenSaltCalc](https://github.com/leiapple/MoltenSaltCalc/tree/main), where
 individual model modules register themselves and are then exposed through a
 shared loader interface.
+
+The composition-aware structure/workflow separation in `AlloyProperties` was
+informed by the alloy support in
+[GPUMD-Wizard](https://github.com/Jonsnow-willow/GPUMD-Wizard). AtomDefectKit
+uses explicit composition dictionaries, exact integer species allocation, and
+local random seeds for reproducible alloy configurations.
+
+Create a reproducible random BCC HEA configuration and calculate its simple
+properties with any registered calculator backend:
+
+```python
+from atomdefectkit import AlloyProperties
+
+workflow = AlloyProperties(
+    composition={"Nb": 1, "Mo": 1, "Ta": 1, "W": 1},
+    model_name="grace",
+    model_parameters={"model_name": "GRACE-1L-OMAT-medium-ft-AM"},
+    device="cuda",
+    working_dir="NbMoTaW_grace",
+)
+atoms = workflow.build_random_supercell(
+    lattice_constant=3.2,
+    repetitions=(4, 4, 4),
+    seed=42,
+)
+properties = workflow.calculate_simple_properties(atoms)
+workflow.save_simple_properties(properties)
+```
+
+Run the complete NbMoTaW GRACE example with:
+
+```bash
+uv run --extra grace python scripts/run_alloy_grace.py
+```
+
+For the equiatomic five-component MoNbTaVW alloy, use:
+
+```bash
+uv run --extra grace python scripts/run_alloy_monbtavw_grace.py
+```
+
+Its default `5 5 5` BCC repetitions produce 250 sites, allowing exactly 50
+atoms of each element in a cubic supercell.
+
+### HPC installation and MoNbTaVW SLURM job
+
+Install `uv` on the login node if it is not already available, then clone the
+project and create a persistent GRACE environment in scratch storage:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+
+git clone https://github.com/leiapple/AtomDefectKit.git "$HOME/AtomDefectKit"
+cd "$HOME/AtomDefectKit"
+
+export ADKIT_ENV_DIR="/scratch-shared/$USER/adkit-envs/grace"
+export UV_CACHE_DIR="/scratch-shared/$USER/uv-cache"
+export UV_LINK_MODE=copy
+
+./scripts/install_adkit_grace_hpc.sh
+```
+
+Submit a short bulk/EOS validation job first:
+
+```bash
+cd "$HOME/AtomDefectKit"
+sbatch --export=ALL,QUICK=1 scripts/slurm_run_alloy_monbtavw_grace.sh
+```
+
+Then submit the complete calculation:
+
+```bash
+sbatch scripts/slurm_run_alloy_monbtavw_grace.sh
+```
+
+Results and model caches are written below `/scratch-shared/$USER`. The job
+uses the environment's Python directly and does not activate the virtual
+environment. Override settings at submission time when needed:
+
+```bash
+sbatch --export=ALL,ALLOY_SEED=7,NEB_REPLICAS=15,SKIP_VACANCIES=1 \
+  scripts/slurm_run_alloy_monbtavw_grace.sh
+```
+
+For a quicker EOS and mixing-enthalpy calculation, skip the elastic and
+vacancy workflows:
+
+```bash
+uv run --extra grace python scripts/run_alloy_grace.py \
+  --skip-elastic --skip-vacancies --skip-stacking-fault --skip-peierls
+```
+
+Mixing enthalpies and alloy vacancy energies require explicit elemental
+reference energies or chemical potentials calculated with the same model. See
+the alloy and HEA documentation for the conventions and examples.
+
+The complete script also builds chemically matched random-alloy screw
+dislocation endpoints and calculates their Peierls barrier using an 11-image
+NEB path. Change the path resolution with `--neb-replicas`.
+
+Light elements can be placed near a screw-dislocation core with a local
+collision-free site search:
+
+```python
+from atomdefectkit import insert_light_element_at_dislocation_core
+
+dislocation_with_h = insert_light_element_at_dislocation_core(
+    dislocation_atoms,
+    light_element="H",
+    core_position=(core_x, core_y, core_z),
+    search_radius=1.0,
+    min_host_distance=0.6,
+)
+```
+
+For diffusion between two sites in the same rigid core, use
+`relax_light_element_endpoints()` and `run_light_element_neb()`. These
+methods keep the box and every host-atom position fixed; only the appended light
+atom can move.
 
 ### PACE calculator note
 

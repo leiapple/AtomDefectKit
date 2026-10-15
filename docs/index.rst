@@ -22,6 +22,7 @@ Contents
    installation
    models
    workflows
+   alloys
    b2
    examples
    api

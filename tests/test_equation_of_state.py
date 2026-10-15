@@ -18,6 +18,12 @@ class VolumeWellCalculator(Calculator):
         self.results["energy"] = (volume - self.target_volume) ** 2
 
 
+class ArrayVolumeWellCalculator(VolumeWellCalculator):
+    def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        self.results["energy"] = np.array([self.results["energy"]])
+
+
 def test_birch_murnaghan_scan_scales_lattice_not_volume_factor():
     atoms = Atoms("V", positions=[[0.0, 0.0, 0.0]], cell=[2.0, 2.0, 2.0], pbc=True)
     workflow = BasicProperties(calculator=VolumeWellCalculator(target_volume=8.0))
@@ -31,6 +37,28 @@ def test_birch_murnaghan_scan_scales_lattice_not_volume_factor():
     assert np.allclose(volumes, atoms.get_volume() * scales**3)
     assert np.isfinite(a0_fit)
     assert a0_fit > 0.0
+
+
+def test_birch_murnaghan_accepts_singleton_array_energies():
+    atoms = Atoms("V", positions=[[0.0, 0.0, 0.0]], cell=[2.0, 2.0, 2.0], pbc=True)
+    workflow = BasicProperties(calculator=ArrayVolumeWellCalculator(target_volume=8.0))
+
+    _, energies, a0_fit = workflow.calculate_equilibrium_a0_birch_murnaghan(
+        atoms,
+        vol_range=np.linspace(0.95, 1.05, 5),
+    )
+
+    assert energies.shape == (5,)
+    assert np.issubdtype(energies.dtype, np.floating)
+    assert np.isfinite(a0_fit)
+
+
+def test_workflow_calculator_exposes_singleton_energy_as_scalar():
+    atoms = Atoms("V", positions=[[0.0, 0.0, 0.0]], cell=[2.0, 2.0, 2.0], pbc=True)
+    workflow = BasicProperties(calculator=ArrayVolumeWellCalculator(target_volume=8.0))
+    atoms.calc = workflow.calculator
+
+    assert np.isscalar(atoms.get_potential_energy())
 
 
 def test_plot_comparison_falls_back_to_packaged_dft_data(tmp_path):

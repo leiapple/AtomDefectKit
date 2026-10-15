@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping
 import os
 from dataclasses import dataclass
 from importlib import resources
@@ -170,21 +172,6 @@ class StackingFaultWorkflow(WorkingDirectoryMixin):
         atoms.set_constraint(FixedLine(indices=list(range(len(atoms))), direction=[0.0, 0.0, 1.0]))
 
     @staticmethod
-    def _strip_for_xyz(atoms):
-        """Return a clean copy suitable for XYZ or EXTXYZ trajectory output.
-
-        Args:
-            atoms: Structure to serialize.
-
-        Returns:
-            ase.Atoms: Copy without calculator or constraint state attached.
-        """
-        clean = atoms.copy()
-        clean.calc = None
-        clean.constraints = []
-        return clean
-
-    @staticmethod
     def _constrain_normal(atoms):
         """Prevent motion normal to the oriented fault plane.
 
@@ -199,11 +186,24 @@ class StackingFaultWorkflow(WorkingDirectoryMixin):
             )
         )
 
+    @staticmethod
+    def _strip_for_xyz(atoms):
+        """Return a clean copy suitable for XYZ or EXTXYZ trajectory output.
+
+        Args:
+            atoms: Structure to serialize.
+
+        Returns:
+            ase.Atoms: Copy without calculator or constraint state attached.
+        """
+        clean = atoms.copy()
+        clean.calc = None
+        clean.constraints = []
+        return clean
 
     def _prepare_slab(self, slab):
         """Apply workflow-specific changes before relaxing the reference slab."""
         return slab
-
 
     def stacking_fault(
         self,
@@ -358,3 +358,58 @@ class StackingFaultWorkflow(WorkingDirectoryMixin):
         )
 
         return energies.tolist()
+
+
+class AlloyStackingFaultWorkflow(StackingFaultWorkflow):
+    """Stacking-fault workflow with reproducible random alloy decoration."""
+
+    def __init__(self, *args, composition: Mapping[str, float], seed: int | None = 42, **kwargs):
+        super().__init__(*args, **kwargs)
+        amounts = {symbol: float(amount) for symbol, amount in composition.items()}
+        if not amounts or any(not np.isfinite(value) or value <= 0.0 for value in amounts.values()):
+            raise ValueError("composition must contain positive finite amounts.")
+        total = sum(amounts.values())
+        self.composition = {
+            symbol: amount / total for symbol, amount in amounts.items()
+        }
+        self.seed = seed
+
+    def _prepare_slab(self, slab):
+        """Assign exact alloy counts to the oriented slab before faulting it."""
+        symbols = list(self.composition)
+        raw_counts = np.array(
+            [self.composition[symbol] * len(slab) for symbol in symbols],
+            dtype=float,
+        )
+        counts = np.floor(raw_counts).astype(int)
+        remainder = len(slab) - int(counts.sum())
+        order = np.argsort(-(raw_counts - counts), kind="stable")
+        counts[order[:remainder]] += 1
+
+        missing = [symbol for symbol, count in zip(symbols, counts) if count == 0]
+        if missing:
+            raise ValueError(
+                f"The stacking-fault slab has {len(slab)} sites and cannot represent: "
+                + ", ".join(missing)
+                + ". Increase layers or the in-plane cell size."
+            )
+
+        decorated_symbols = np.concatenate(
+            [np.repeat(symbol, count) for symbol, count in zip(symbols, counts)]
+        )
+        rng = np.random.default_rng(self.seed)
+        rng.shuffle(decorated_symbols)
+        slab.set_chemical_symbols(decorated_symbols.tolist())
+
+        realized_counts = Counter(slab.get_chemical_symbols())
+        slab.info.update(
+            {
+                "config_type": "bcc_random_alloy_stacking_fault_slab",
+                "alloy_composition": {
+                    symbol: count / len(slab)
+                    for symbol, count in sorted(realized_counts.items())
+                },
+                "alloy_seed": self.seed,
+            }
+        )
+        return slab

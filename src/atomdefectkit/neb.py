@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ase.filters import FrechetCellFilter
 from ase import units
+from ase.constraints import FixAtoms
 from ase.io import read
 from ase.mep import NEB
 import matplotlib.pyplot as plt
@@ -45,6 +46,48 @@ class BCCScrewDislocPeierlsBarrier(WorkingDirectoryMixin):
         self.optimizer = normalize_optimizer_name(optimizer)
         self.init_working_dir(working_dir, "screw_disloc")
 
+    def insert_light_element(
+        self,
+        light_element,
+        initial_core_position,
+        final_core_position,
+        **kwargs,
+    ):
+        """Insert one light atom near the core in both NEB endpoints.
+
+        Separate Cartesian core positions are accepted because the dislocation
+        core translates between endpoint cells. The inserted atom is appended at
+        the same atom index in both structures, preserving NEB chemical identity.
+        Call this before endpoint relaxation.
+
+        Returns:
+            tuple: Updated initial and final ASE configurations.
+        """
+        from atomdefectkit.screw import insert_light_element_at_dislocation_core
+
+        kwargs.pop("inplace", None)
+        initial = insert_light_element_at_dislocation_core(
+            self.initial_config,
+            light_element,
+            initial_core_position,
+            inplace=False,
+            **kwargs,
+        )
+        final = insert_light_element_at_dislocation_core(
+            self.final_config,
+            light_element,
+            final_core_position,
+            inplace=False,
+            **kwargs,
+        )
+        if initial.get_chemical_symbols() != final.get_chemical_symbols():
+            raise ValueError(
+                "Light-element insertion produced inconsistent NEB endpoint chemistry."
+            )
+        self.initial_config = initial
+        self.final_config = final
+        return initial, final
+
     @staticmethod
     def _project_root() -> Path:
         return Path(__file__).resolve().parents[2]
@@ -80,6 +123,60 @@ class BCCScrewDislocPeierlsBarrier(WorkingDirectoryMixin):
         if abs(E_diff) > 1e-3:
             print(f"WARNING: Initial and final energies differ by {E_diff * 1000:.2f} meV")
         return E_diff
+
+    def _normalize_atom_index(self, atom_index):
+        index = int(atom_index)
+        if index < 0:
+            index += len(self.initial_config)
+        if not 0 <= index < len(self.initial_config):
+            raise IndexError(
+                f"Light-atom index {atom_index} is outside a "
+                f"{len(self.initial_config)}-atom structure."
+            )
+        return index
+
+    def relax_light_element_endpoints(
+        self,
+        light_atom_index=-1,
+        fmax=0.01,
+        steps=1000,
+    ):
+        """Relax only the light atom while keeping host positions and cells fixed."""
+        light_atom_index = self._normalize_atom_index(light_atom_index)
+        fixed_indices = [
+            index for index in range(len(self.initial_config))
+            if index != light_atom_index
+        ]
+
+        for label, config in (("initial", self.initial_config), ("final", self.final_config)):
+            original_cell = config.cell.array.copy()
+            original_host_positions = config.positions[fixed_indices].copy()
+            config.set_constraint(FixAtoms(indices=fixed_indices))
+            config.calc = self.calc
+            optimizer = build_optimizer(
+                config,
+                self.optimizer,
+                logfile=self.path(
+                    f"{label}_light_element_{self.optimizer.lower()}_relax.log"
+                ),
+            )
+            optimizer.run(fmax=fmax, steps=steps)
+
+            if not np.array_equal(config.cell.array, original_cell):
+                raise RuntimeError("Light-element relaxation unexpectedly changed the cell.")
+            if not np.array_equal(
+                config.positions[fixed_indices],
+                original_host_positions,
+            ):
+                raise RuntimeError(
+                    "Light-element relaxation unexpectedly moved fixed host atoms."
+                )
+
+        energy_difference = (
+            self.final_config.get_potential_energy()
+            - self.initial_config.get_potential_energy()
+        )
+        return float(energy_difference)
 
     @staticmethod
     def _fix_pbc_issues(initial, final):
@@ -162,6 +259,44 @@ class BCCScrewDislocPeierlsBarrier(WorkingDirectoryMixin):
         optimizer.run(fmax=fmax, steps=steps)
         return images
 
+    def run_light_element_neb(
+        self,
+        light_atom_index=-1,
+        fmax=0.02,
+        steps=5000,
+        spring_constant=0.1,
+    ):
+        """Run fixed-cell NEB with only the selected light atom movable."""
+        light_atom_index = self._normalize_atom_index(light_atom_index)
+        fixed_indices = [
+            index for index in range(len(self.initial_config))
+            if index != light_atom_index
+        ]
+        if not np.array_equal(
+            self.initial_config.cell.array,
+            self.final_config.cell.array,
+        ):
+            raise ValueError("Light-element diffusion endpoints must have identical cells.")
+        if not np.array_equal(
+            self.initial_config.positions[fixed_indices],
+            self.final_config.positions[fixed_indices],
+        ):
+            raise ValueError(
+                "Light-element diffusion endpoints must have identical host positions."
+            )
+
+        for config in (self.initial_config, self.final_config):
+            config.set_constraint(FixAtoms(indices=fixed_indices))
+
+        return self.run_neb(
+            fmax=fmax,
+            steps=steps,
+            spring_constant=spring_constant,
+            preserve_constraints=True,
+            remove_translation=False,
+            require_same_cell=True,
+        )
+
     def plot_barrier(
         self,
         element,
@@ -209,6 +344,53 @@ class BCCScrewDislocPeierlsBarrier(WorkingDirectoryMixin):
         fig.tight_layout()
         fig.savefig(self.path("peierls_barrier.png"), dpi=300)
         return fig, ax
+
+    def plot_light_element_diffusion_barrier(
+        self,
+        trajectory="neb.traj",
+        light_element=None,
+        save_csv=True,
+    ):
+        """Plot a one-atom core-diffusion barrier without dipole normalization."""
+        images = read(f"{self.path(trajectory)}@-{self.Nreplica}:")
+        reaction_coordinates = np.linspace(0.0, 1.0, self.Nreplica)
+        energies = []
+        for image in images:
+            image.calc = self.calc
+            energies.append(image.get_potential_energy())
+
+        energies = np.asarray(energies, dtype=float)
+        relative_energies = energies - energies[0]
+        transition_energy = float(np.max(energies))
+        forward_barrier = transition_energy - float(energies[0])
+        reverse_barrier = transition_energy - float(energies[-1])
+        data = pd.DataFrame(
+            {
+                "Reaction_Coordinate": reaction_coordinates,
+                "Energy_eV": energies,
+                "Relative_Energy_eV": relative_energies,
+            }
+        )
+        data.attrs.update(
+            {
+                "forward_barrier_eV": forward_barrier,
+                "reverse_barrier_eV": reverse_barrier,
+            }
+        )
+        if save_csv:
+            data.to_csv(self.path("light_element_diffusion_barrier.csv"), index=False)
+
+        symbol = light_element or self.initial_config[-1].symbol
+        fig, ax = plt.subplots(figsize=(4, 4))
+        ax.plot(reaction_coordinates, relative_energies, "-o", label=self.model_name)
+        ax.set_xlabel("Reaction coordinate")
+        ax.set_ylabel("Energy relative to initial site (eV)")
+        ax.set_title(f"{symbol} diffusion in dislocation core", fontsize=12)
+        ax.grid(True)
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(self.path("light_element_diffusion_barrier.png"), dpi=300)
+        return fig, ax, data
 
     def plot_core_trajectory(
         self,

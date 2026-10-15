@@ -1,17 +1,48 @@
 import importlib
 
+from atomdefectkit.alloy_properties import AlloyProperties
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.b2 import (
-    B2Crystal, B2PeierlsBarrier, B2SlipSystem, B2Workflow,
+    B2Crystal,
+    B2PeierlsBarrier,
+    B2SlipSystem,
+    B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
+from atomdefectkit.fracture import FractureSimulation, RiceCriterionResult
 from atomdefectkit.model_discovery import discover_models
 from atomdefectkit.registry import MODEL_METADATA, MODEL_REGISTRY
-from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
+from atomdefectkit.screw import insert_light_element_at_dislocation_core
+from atomdefectkit.stacking_fault import (
+    AlloyStackingFaultWorkflow,
+    StackingFaultCurve,
+    StackingFaultWorkflow,
+)
 from atomdefectkit.traction_separation import (
     TractionSeparationCurve,
     TractionSeparationWorkflow,
 )
+
+__all__ = [
+    "AlloyProperties",
+    "AlloyStackingFaultWorkflow",
+    "BasicProperties",
+    "B2Crystal",
+    "B2PeierlsBarrier",
+    "B2SlipSystem",
+    "B2Workflow",
+    "FractureSimulation",
+    "RiceCriterionResult",
+    "StackingFaultCurve",
+    "StackingFaultWorkflow",
+    "TractionSeparationCurve",
+    "TractionSeparationWorkflow",
+    "available_model_metadata",
+    "available_models",
+    "load_model",
+    "estimate_sinusoidal_peierls_stress",
+    "insert_light_element_at_dislocation_core",
+]
 
 
 def _import_model(model_name: str) -> None:

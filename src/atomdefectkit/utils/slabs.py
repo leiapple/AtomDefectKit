@@ -21,7 +21,8 @@ def build_surface_slab(
         layers: Number of atomic layers in the slab.
         repeat: Repetition counts along the slab cell vectors.
         vacuum: Vacuum spacing added by ``ase.build.surface`` in Angstrom.
-        center_axis: Optional cell axis passed to ``Atoms.center`` after building.
+        center_axis: Retained for API compatibility. ``ase.build.surface``
+            performs the required centering when positive vacuum is requested.
 
     Returns:
         ase.Atoms: Generated slab.
@@ -35,8 +36,9 @@ def build_surface_slab(
         vacuum=surface_vacuum,
     )
     slab = slab.repeat(tuple(repeat))
-    if center_axis is not None:
-        slab.center(vacuum=0.0, axis=center_axis)
+    # ``ase.build.surface`` already centers the slab when vacuum is requested.
+    # Re-centering with zero vacuum shortens a periodic cell to the atomic span,
+    # causing atoms on opposite boundaries to overlap through periodic images.
     return slab
 
 
@@ -47,11 +49,13 @@ def build_repeated_slab(structure, repeat=(1, 1, 1), vacuum=0.0, center_axis=2):
         structure: Structure to repeat.
         repeat: Repetition counts along the three cell vectors.
         vacuum: Vacuum spacing used when centering.
-        center_axis: Cell axis passed to ``Atoms.center``.
+        center_axis: Cell axis passed to ``Atoms.center`` when ``vacuum`` is
+            positive. No centering is applied for a zero-vacuum periodic cell.
 
     Returns:
         ase.Atoms: Repeated and centered structure.
     """
     slab = structure.repeat(tuple(repeat))
-    slab.center(vacuum=vacuum, axis=center_axis)
+    if center_axis is not None and vacuum > 0.0:
+        slab.center(vacuum=vacuum, axis=center_axis)
     return slab

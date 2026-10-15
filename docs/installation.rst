@@ -161,3 +161,17 @@ If the package is installed into a clean scratch directory, the bundled
 reference DFT JSON files are still available to
 ``BasicProperties.plot_comparison()`` because they are shipped with the
 package.
+
+For the GRACE alloy workflow on systems using ``/scratch-shared/$USER``, clone
+the repository and run the provided login-node installer:
+
+.. code-block:: bash
+
+   git clone https://github.com/leiapple/AtomDefectKit.git "$HOME/AtomDefectKit"
+   cd "$HOME/AtomDefectKit"
+   ./scripts/install_adkit_grace_hpc.sh
+
+The installer uses Python 3.11 and creates a persistent environment at
+``/scratch-shared/$USER/adkit-envs/grace``. It does not activate that
+environment, which avoids shell prompt and Powerline configuration problems.
+The matching SLURM script invokes the environment's Python executable directly.
