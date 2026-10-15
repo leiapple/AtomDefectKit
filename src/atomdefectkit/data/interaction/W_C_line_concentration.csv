@@ -1,0 +1,24 @@
+source,h_over_b,x_line,E_int_eV_per_solute
+DFT,10,0.1,-1.454
+DFT,8,0.125,-1.473
+DFT,6,0.16666666666666666,-1.528
+DFT,5,0.2,-1.557
+DFT,4,0.25,-1.624
+DFT,3,0.3333333333333333,-1.703
+DFT,2,0.5,-1.736
+DFT,1,1.0,-1.979
+Luthi et al. 2017,2,0.5,-1.664
+Luthi et al. 2017,1,1.0,-1.929
+Bakaev et al. 2019,8,0.125,-1.521
+Bakaev et al. 2019,4,0.25,-1.589
+Bakaev et al. 2019,2,0.5,-1.620
+Line-tension model,,0.0,-1.375
+Line-tension model,,0.05,-1.375
+Line-tension model,,0.1,-1.375
+Line-tension model,,0.125,-1.382
+Line-tension model,,0.16666666666666666,-1.411
+Line-tension model,,0.2,-1.444
+Line-tension model,,0.25,-1.516
+Line-tension model,,0.3333333333333333,-1.624
+Line-tension model,,0.4,-1.670
+Line-tension model,,0.5,-1.736

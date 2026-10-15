@@ -10,6 +10,7 @@ The package includes:
 * calculator loading through a model registry
 * bulk and point-defect property workflows
 * screw-dislocation and NEB workflows
+* solute--dislocation interaction energies
 * stacking-fault and traction-separation tools
 
 Contents
@@ -23,5 +24,6 @@ Contents
    models
    workflows
    b2
+   interaction
    examples
    api

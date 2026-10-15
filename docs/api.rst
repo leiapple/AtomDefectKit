@@ -26,6 +26,10 @@ Core workflows
    :members:
    :undoc-members:
 
+.. automodule:: atomdefectkit.interaction
+   :members:
+   :undoc-members:
+
 .. automodule:: atomdefectkit.neb
    :members:
    :undoc-members:

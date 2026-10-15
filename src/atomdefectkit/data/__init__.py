@@ -8,6 +8,7 @@ from pathlib import Path
 #: Packaged reference-data folders, keyed by the data kind used in the workflows.
 REFERENCE_PACKAGES = {
     "basic_properties": "atomdefectkit.data.basic_properties",
+    "interaction": "atomdefectkit.data.interaction",
     "peierls_barrier": "atomdefectkit.data.PeierlsPotential",
     "stacking_fault": "atomdefectkit.data.StackingFaults",
     "traction_separation": "atomdefectkit.data.TractionSeparation",

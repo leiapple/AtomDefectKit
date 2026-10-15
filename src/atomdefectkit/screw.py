@@ -233,6 +233,7 @@ class BCCScrewDislocation(CalculatorWorkflow):
         optimizer="BFGS",
         logfile=None,
         steps=None,
+        sizemults=(7, 5.5, 1),
     ):
         """Build and relax a screw-dislocation dipole.
 
@@ -243,12 +244,14 @@ class BCCScrewDislocation(CalculatorWorkflow):
             optimizer: ASE optimizer label.
             logfile: Optional optimizer logfile saved under ``working_dir``.
             steps: Optional maximum number of optimizer steps.
+            sizemults: Cell size passed to ``dislocation.dipole``; the third
+                value is the number of Burgers vectors along the line.
 
         Returns:
             tuple: Base atomman system and relaxed dislocation atomman system.
         """
         base_system, dislocation_dipole_ase, properties = (
-            self.build_dislocation_dipole_ase(dislocation, disloc_center)
+            self.build_dislocation_dipole_ase(dislocation, disloc_center, sizemults=sizemults)
         )
         optimizer_name = normalize_optimizer_name(optimizer)
         if logfile is None:
@@ -265,14 +268,14 @@ class BCCScrewDislocation(CalculatorWorkflow):
         return base_system, relaxed_system
 
     @staticmethod
-    def build_dislocation_dipole_ase(dislocation, disloc_center=(0, 0, 0)):
+    def build_dislocation_dipole_ase(dislocation, disloc_center=(0, 0, 0), sizemults=(7, 5.5, 1)):
         """Build an unrelaxed screw-dislocation dipole as an ASE structure.
 
         Keeping construction separate from relaxation allows alloy workflows to
         apply one identical chemical decoration to translated endpoint cells.
         """
         base_system, dislocation_system = dislocation.dipole(
-            sizemults=[7, 5.5, 1],
+            sizemults=list(sizemults),
             center=disloc_center,
             centerscale=False,
             boxtilt=True,
