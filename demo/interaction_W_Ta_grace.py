@@ -30,7 +30,7 @@ MODEL = {"model_name": "GRACE-2L-OMAT"}
 DEVICE = "cpu"            # "cuda" on a GPU node
 R_CUT = 8.0               # Angstrom, in-plane distance from the core
 SIZEMULTS = (7, 5.5)      # in-plane dipole size; cores are ~27 A apart in W
-LINE_REPEAT = 3           # cell thickness along the line, in b (Ta-Ta spacing 3b)
+LINE_REPEAT = 4           # cell thickness along the line, in b (Ta-Ta spacing 4b)
 
 if os.environ.get("GRACE_MODEL_PATH"):
     from tensorpotential.calculator import TPCalculator
