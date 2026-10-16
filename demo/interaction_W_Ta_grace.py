@@ -27,7 +27,7 @@ from atomdefectkit import SoluteDislocationInteraction, load_model
 from atomdefectkit.interaction import plot_interaction_map
 
 MODEL = {"model_name": "GRACE-2L-OMAT"}
-DEVICE = "cpu"            # "cuda" on a GPU node
+DEVICE = os.environ.get("DEVICE", "cpu")  # "cuda" on a GPU node
 R_CUT = 8.0               # Angstrom, in-plane distance from the core
 SIZEMULTS = (7, 5.5)      # in-plane dipole size; cores are ~27 A apart in W
 LINE_REPEAT = 4           # cell thickness along the line, in b (Ta-Ta spacing 4b)
@@ -46,7 +46,7 @@ workflow = SoluteDislocationInteraction(
     line_repeat=LINE_REPEAT,
     fmax=0.01,
     optimizer="BFGS",
-    working_dir="W_Ta_grace2l",
+    working_dir=os.environ.get("WORKING_DIR", "W_Ta_grace2l"),
 )
 
 print(f"a0 = {workflow.lattice_constant:.4f} A")
