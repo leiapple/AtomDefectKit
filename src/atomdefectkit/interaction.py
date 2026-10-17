@@ -219,6 +219,8 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         sizemults: In-plane size of the dipole cell, passed to atomman.
         line_repeat: Default cell thickness along the line, in Burgers vectors.
         fmax, optimizer, steps: Fixed-cell relaxation settings.
+        pre_optimizer, pre_fmax: Optional first relaxation stage, e.g.
+            ``"FIRE"`` to ``0.01`` eV/A before ``optimizer`` refines to ``fmax``.
         working_dir: Output folder for logs, structures and result tables.
         resume: Reuse rows of an existing ``interaction_results.csv`` in
             ``working_dir`` instead of recalculating them, so an interrupted
@@ -243,6 +245,8 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         steps: int | None = None,
         working_dir: str | Path = ".",
         resume: bool = True,
+        pre_optimizer: str | None = None,
+        pre_fmax: float = 0.01,
     ) -> None:
         self.host = host
         self.properties = BasicProperties(
@@ -264,7 +268,9 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         self.fmax = fmax
         self.optimizer = optimizer
         self.steps = steps
-        self._cells: dict[int, dict] = {}
+        self.pre_optimizer = pre_optimizer
+        self.pre_fmax = pre_fmax
+        self._cells: dict[tuple[int, int], dict] = {}
         self._bulk_insertion: dict[tuple, float] = {}
         self.records: list[dict] = []
         results_file = Path(self.path("interaction_results.csv"))
@@ -293,7 +299,15 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
     def burgers(self) -> float:
         return float(np.sqrt(3.0) / 2.0 * self.lattice_constant)
 
+    @property
+    def valley_spacing(self) -> float:
+        """Distance a between neighbouring Peierls valleys, a0*sqrt(6)/3."""
+        return float(np.sqrt(6.0) / 3.0 * self.lattice_constant)
+
     def _relax(self, atoms: Atoms, logfile: str) -> tuple[Atoms, float, float]:
+        if self.pre_optimizer is not None:
+            relax(atoms, self.calculator, optimizer=self.pre_optimizer, fmax=self.pre_fmax,
+                  steps=self.steps, logfile=self.path(f"{Path(logfile).stem}_pre.log"))
         relaxed = relax(atoms, self.calculator, optimizer=self.optimizer, fmax=self.fmax,
                         steps=self.steps, logfile=self.path(logfile))
         energy = float(relaxed.get_potential_energy())
@@ -301,8 +315,14 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         return relaxed, energy, max_force
 
     # ------------------------------------------------------------------ cells
-    def prepare(self, line_repeat: int | None = None) -> dict:
+    def prepare(self, line_repeat: int | None = None, valley: int = 0) -> dict:
         """Build and relax the dipole cell for one thickness (cached).
+
+        Args:
+            line_repeat: Cell thickness along the line, in b.
+            valley: Shift of the dipole centre along x, in Peierls valleys
+                ``a``. Both cores move by ``valley * a``; the cell, the base
+                lattice and the atom order are identical for every valley.
 
         Returns:
             dict: ``base`` and ``dislocation`` structures, their energies and the
@@ -311,19 +331,21 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         line_repeat = self.line_repeat if line_repeat is None else int(line_repeat)
         if line_repeat < 1:
             raise ValueError("line_repeat must be a positive integer.")
-        if line_repeat in self._cells:
-            return self._cells[line_repeat]
+        key = (line_repeat, int(valley))
+        if key in self._cells:
+            return self._cells[key]
 
         screw = BCCScrewDislocation(self.host, self.lattice_constant, self.elastic_constants,
                                     self.calculator, working_dir=self.working_dir)
         dislocation = screw.create_dislocation_object()
         base_system, relaxed_system = screw.relax_dislocation_dipole(
             dislocation,
+            disloc_center=(valley * self.valley_spacing, 0.0, 0.0),
             fmax=self.fmax,
             optimizer=self.optimizer,
             steps=self.steps,
             sizemults=(*self.sizemults, line_repeat),
-            logfile=f"dipole_{line_repeat}b_relax.log",
+            logfile=f"dipole_{line_repeat}b_v{valley}_relax.log" if valley else f"dipole_{line_repeat}b_relax.log",
         )
         base = base_system.dump("ase_Atoms")
         relaxed = relaxed_system.dump("ase_Atoms")
@@ -334,15 +356,34 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
             raise RuntimeError(f"Expected two cores of opposite sign, found {len(cores)}.")
         cell = {
             "line_repeat": line_repeat,
+            "valley": int(valley),
             "base": base,
             "dislocation": relaxed,
             "e_base": float(base.get_potential_energy()),
             "e_dislocation": float(relaxed.get_potential_energy()),
             "cores": cores,
         }
-        relaxed.write(self.path(f"{self.host}_dipole_{line_repeat}b.extxyz"))
-        self._cells[line_repeat] = cell
+        suffix = f"_v{valley}" if valley else ""
+        relaxed.write(self.path(f"{self.host}_dipole_{line_repeat}b{suffix}.extxyz"))
+        self._cells[key] = cell
         return cell
+
+    def check_core(self, cell: dict, relaxed: Atoms) -> dict:
+        """Re-locate the cores after a solute relaxation and compare with ``cell``.
+
+        Only the first ``len(base)`` atoms are used, so appended interstitials
+        are ignored. ``core_ok`` is False when the two cores are not found
+        again, or when the positive core moved by more than ``0.25 a``
+        (``a`` the Peierls-valley spacing), i.e. left its column triangle.
+        """
+        base = cell["base"]
+        found = locate_screw_cores(base, relaxed[: len(base)], self.burgers)
+        plus = cell["cores"][0]
+        if not found or found[0].sign != plus.sign:
+            return {"core_shift_A": float("nan"), "core_ok": False}
+        shift = float(np.linalg.norm(_in_plane_offsets(found[0].center, plus.center, base.cell.array)[0]))
+        ok = len(found) == 2 and {core.sign for core in found} == {-1, 1} and shift <= 0.25 * self.valley_spacing
+        return {"core_shift_A": shift, "core_ok": bool(ok)}
 
     # ------------------------------------------------------------------ sites
     def _core_site_position(self, cell: dict, core: ScrewCore, offset: Sequence[float]) -> np.ndarray:
@@ -352,14 +393,23 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         z = cell["base"].positions[core.lone_vertex_atom, 2] + dz * self.burgers
         return np.array([xy[0], xy[1], z])
 
-    def substitutional_sites(self, r_cut: float = 10.0, *, line_repeat: int | None = None,
-                             symmetry: bool = True) -> pd.DataFrame:
+    def substitutional_sites(self, r_cut: float | None = 10.0, *, line_repeat: int | None = None,
+                             symmetry: bool = True, shells: int | None = None,
+                             min_core2_ratio: float | None = None) -> pd.DataFrame:
         """List host columns around the positive core within ``r_cut`` (Angstrom).
 
         One atom (the lowest along the line) is taken per <111> column. With
         ``symmetry``, columns related by the 3-fold axis of the core are merged
-        and counted in ``multiplicity``. ``partner_atom`` is the equivalent
-        atom at the negative core.
+        and counted in ``multiplicity``; ``members`` lists the atom ids of all
+        merged columns. ``partner_atom`` is the equivalent atom at the
+        negative core.
+
+        Args:
+            r_cut: Cutoff radius in Angstrom. Ignored when ``shells`` is given.
+            shells: Keep the first ``shells`` column shells (distinct radii)
+                instead of a radius cutoff.
+            min_core2_ratio: When given, drop columns closer to the negative
+                core than ``min_core2_ratio * r_cut`` (the effective cutoff).
         """
         cell = self.prepare(line_repeat)
         base = cell["base"]
@@ -367,6 +417,15 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         representatives, _ = _columns(base)
         offsets = _in_plane_offsets(base.positions[representatives], plus.center, base.cell.array)
         radius = np.linalg.norm(offsets, axis=1)
+        shell_radii = np.unique(np.round(radius, 2))
+        shell_of = np.searchsorted(shell_radii, np.round(radius, 2)) + 1
+        if shells is not None:
+            # Halfway to the next shell, so rounding cannot drop the last one.
+            r_cut = float(np.mean(shell_radii[shells - 1:shells + 1]))
+        if r_cut is None:
+            raise ValueError("Give r_cut or shells.")
+        core2_distance = np.linalg.norm(
+            _in_plane_offsets(base.positions[representatives], minus.center, base.cell.array), axis=1)
         # Within a shell, start from the direction of the core's lone-vertex
         # column so the kept representative is reproducible.
         lone = _in_plane_offsets(base.positions[plus.lone_vertex_atom], plus.center, base.cell.array)[0]
@@ -378,9 +437,13 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         rotations = [np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
                      for t in (2 * np.pi / 3, 4 * np.pi / 3)]
         rows: list[dict] = []
+        excluded = 0
         for index in order:
             if radius[index] > r_cut:
                 break
+            if min_core2_ratio is not None and core2_distance[index] < min_core2_ratio * r_cut:
+                excluded += 1
+                continue
             offset = offsets[index]
             if symmetry:
                 images = [rotation @ offset for rotation in rotations]
@@ -388,6 +451,7 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
                               if any(np.linalg.norm(image - row["_offset"]) < 0.2 for image in images)), None)
                 if match is not None:
                     match["multiplicity"] += 1
+                    match["members"] += f",{int(representatives[index])}"
                     continue
             mirrored = minus.frame_offset(offset)
             partner = representatives[int(np.argmin(np.linalg.norm(minus_offsets - mirrored, axis=1)))]
@@ -398,9 +462,15 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
                 "dy_A": float(offset[1]),
                 "r_A": float(radius[index]),
                 "theta_deg": float(np.degrees(np.arctan2(offset[1], offset[0]))),
+                "shell": int(shell_of[index]),
+                "r_core2_A": float(core2_distance[index]),
                 "multiplicity": 1,
+                "members": str(int(representatives[index])),
                 "_offset": offset,
             })
+        if excluded:
+            logger.warning("Excluded %d columns closer than %.1f A to the second core.",
+                           excluded, min_core2_ratio * r_cut)
         return pd.DataFrame(rows).drop(columns="_offset")
 
     def interstitial_sites(self, r_cut: float = 6.0, *, kinds: Iterable[str] = ("octahedral", "tetrahedral"),
@@ -475,18 +545,25 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         return record
 
     def substitutional(self, solute: str, atom_ids: Sequence[int], *, line_repeat: int | None = None,
-                       label: str | None = None) -> dict:
-        """Interaction energy of solutes replacing ``atom_ids`` (0-based) in the dipole cell."""
-        cell = self.prepare(line_repeat)
+                       label: str | None = None, valley: int = 0) -> dict:
+        """Interaction energy of solutes replacing ``atom_ids`` (0-based) in the dipole cell.
+
+        ``valley`` selects the dipole shifted by ``valley`` Peierls valleys
+        (see ``prepare``); the atom ids refer to the same lattice sites.
+        Each record carries ``core_shift_A`` and ``core_ok`` from
+        ``check_core``; failed sites are kept and flagged, never dropped.
+        """
+        cell = self.prepare(line_repeat, valley)
         atom_ids = np.atleast_1d(np.asarray(atom_ids, dtype=int))
         if len(atom_ids) == 0 or len(np.unique(atom_ids)) != len(atom_ids):
             raise ValueError("atom_ids must contain unique 0-based indices.")
         if np.any(atom_ids < 0) or np.any(atom_ids >= len(cell["base"])):
             raise IndexError(f"atom_ids must be in [0, {len(cell['base'])}).")
         label = label or "-".join(map(str, atom_ids))
-        tag = f"sub_{solute}_{label}_{cell['line_repeat']}b"
+        valley_key = {"valley": valley} if valley else {}
+        tag = f"sub_{solute}_{label}_{cell['line_repeat']}b" + (f"_v{valley}" if valley else "")
         previous = self._previous(kind="substitutional", solute=solute, line_repeat=cell["line_repeat"],
-                                  atom_ids=",".join(map(str, atom_ids)))
+                                  atom_ids=",".join(map(str, atom_ids)), **valley_key)
         if previous is not None:
             return previous
 
@@ -494,7 +571,8 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
             cycle = EnergyCycle(cell["e_dislocation"], cell["e_dislocation"], cell["e_base"], cell["e_base"],
                                 len(atom_ids))
             return self._record("substitutional", solute, label, cycle, cell, cell["dislocation"], 0.0,
-                                Path(""), {"atom_ids": ",".join(map(str, atom_ids))})
+                                Path(""), {"atom_ids": ",".join(map(str, atom_ids)), **valley_key,
+                                           "core_shift_A": 0.0, "core_ok": True})
 
         reference = cell["base"].copy()
         dislocated = cell["dislocation"].copy()
@@ -509,20 +587,26 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
                             len(atom_ids))
         offsets = _in_plane_offsets(cell["base"].positions[atom_ids], cell["cores"][0].center,
                                     cell["base"].cell.array)
+        core = self.check_core(cell, relaxed)
+        if not core["core_ok"]:
+            logger.warning("%s: core moved by %.2f A or changed structure.", tag, core["core_shift_A"])
         return self._record("substitutional", solute, label, cycle, cell, relaxed, max_force, structure_file,
-                            {"atom_ids": ",".join(map(str, atom_ids)),
-                             "r_A": float(np.linalg.norm(offsets[0]))})
+                            {"atom_ids": ",".join(map(str, atom_ids)), **valley_key,
+                             "r_A": float(np.linalg.norm(offsets[0])), **core})
 
-    def substitutional_map(self, solute: str, r_cut: float = 10.0, *, symmetry: bool = True,
-                           n_per_core: int = 1, line_repeat: int | None = None) -> pd.DataFrame:
+    def substitutional_map(self, solute: str, r_cut: float | None = 10.0, *, symmetry: bool = True,
+                           n_per_core: int = 1, line_repeat: int | None = None, shells: int | None = None,
+                           min_core2_ratio: float | None = None) -> pd.DataFrame:
         """Interaction energy of ``solute`` on every column within ``r_cut`` of the core.
 
         ``n_per_core=1`` places one solute next to the positive core;
         ``n_per_core=2`` also fills the equivalent site at the negative core.
+        ``shells`` and ``min_core2_ratio`` are passed to ``substitutional_sites``.
         """
         if n_per_core not in (1, 2):
             raise ValueError("n_per_core must be 1 or 2.")
-        sites = self.substitutional_sites(r_cut, line_repeat=line_repeat, symmetry=symmetry)
+        sites = self.substitutional_sites(r_cut, line_repeat=line_repeat, symmetry=symmetry, shells=shells,
+                                          min_core2_ratio=min_core2_ratio)
         rows = []
         for site in sites.itertuples():
             ids = [site.atom_id] if n_per_core == 1 else [site.atom_id, site.partner_atom]
@@ -594,7 +678,8 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         cycle = EnergyCycle(cell["e_dislocation"], e_dislocation_solute, e_reference, e_reference_solute,
                             len(positions))
         return self._record("interstitial", solute, label, cycle, cell, relaxed, max_force, structure_file,
-                            {"reference": reference, **self._describe_interstitials(cell, positions, relaxed)})
+                            {"reference": reference, **self._describe_interstitials(cell, positions, relaxed),
+                             **self.check_core(cell, relaxed)})
 
     def _describe_interstitials(self, cell: dict, initial: np.ndarray, relaxed: Atoms) -> dict:
         """Initial and final distance to the nearest core and final coordination of the first solute."""
