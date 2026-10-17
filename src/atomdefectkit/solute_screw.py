@@ -38,6 +38,36 @@ def _as_bool(value) -> bool:
     return bool(value)
 
 
+def delta_ep_binary(c_solute: float, du_solute_dilute: float, du_host_dilute: float) -> float:
+    """Screw parameter dE_p of a binary alloy from dilute collective energies (Baruffi Eq. 13).
+
+    ``dE_p = {c (1 - c) [(1 - c) dU_X^2 + c dU_H^2]}^(1/2)``, with ``c`` the
+    solute concentration and ``dU_X``, ``dU_H`` the dilute collective values
+    of the solute in the host and of the host in the solute-rich limit. Eq. 12
+    supplies the concentration factors already contained in this form, so the
+    dilute values go in directly; that is the form that reproduces Baruffi
+    Table II (60, 79 and 84 meV for W80Ta20, W60Ta40, W50Ta50 with 136.9 and
+    194 meV). Any energy unit; the result has the same unit.
+    """
+    c = float(c_solute)
+    if not 0.0 <= c <= 1.0:
+        raise ValueError("c_solute must be between 0 and 1.")
+    return float(np.sqrt(c * (1.0 - c) * ((1.0 - c) * du_solute_dilute**2 + c * du_host_dilute**2)))
+
+
+def host_dilute_from_matching(du_solute_dilute: float, c_match: float = 0.01) -> float:
+    """``dU_H`` such that Eq. 13 equals the dilute limit ``(c dU_X^2)^(1/2)`` (Eq. 14) at ``c_match``.
+
+    Solving ``(1 - c)[(1 - c) dU_X^2 + c dU_H^2] = dU_X^2`` gives
+    ``dU_H = dU_X [(2 - c) / (1 - c)]^(1/2)``; Baruffi use ``c = 0.01``
+    (136.9 meV -> 194 meV for Ta in W).
+    """
+    c = float(c_match)
+    if not 0.0 < c < 1.0:
+        raise ValueError("c_match must be strictly between 0 and 1.")
+    return float(du_solute_dilute * np.sqrt((2.0 - c) / (1.0 - c)))
+
+
 class SoluteScrewInteraction(SoluteDislocationInteraction):
     """Substitutional site energies around a screw core and ``dU_ij``.
 

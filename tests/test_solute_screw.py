@@ -67,3 +67,13 @@ def test_random_alloy_route_gives_finite_spread_and_resumes(tmp_path):
     assert summary["dE_p_eV"] > 0 and summary["dE_p_ci95_eV"][0] <= summary["dE_p_ci95_eV"][1]
     again = make_screw(tmp_path).random_alloy_valley_energies({"W": 0.8, "Ta": 0.2}, n_configs=3, seed=11)
     assert again["dE_eV"].to_numpy() == pytest.approx(frame["dE_eV"].to_numpy())
+
+
+def test_binary_superposition_reproduces_baruffi_table_ii():
+    from atomdefectkit.solute_screw import delta_ep_binary, host_dilute_from_matching
+
+    du_w = host_dilute_from_matching(136.9, c_match=0.01)
+    assert du_w == pytest.approx(194.0, abs=0.5)
+    for c_ta, table in ((0.2, 60), (0.4, 79), (0.5, 84)):
+        assert delta_ep_binary(c_ta, 136.9, 194.0) == pytest.approx(table, abs=0.6)
+    assert delta_ep_binary(0.0, 136.9, 194.0) == 0.0
