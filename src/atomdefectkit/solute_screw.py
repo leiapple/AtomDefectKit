@@ -18,6 +18,7 @@ shape with and without the solute (see ``SoluteDislocationInteraction``).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -180,3 +181,72 @@ class SoluteScrewInteraction(SoluteDislocationInteraction):
         frame = pd.DataFrame(rows)
         frame.to_csv(self.path(f"{self.host}_{_solute(site_energies)}_shell_convergence.csv"), index=False)
         return frame
+
+    # ------------------------------------------------------------------ random alloy (route B)
+    def random_alloy_valley_energies(self, composition: dict[str, float], *, n_configs: int = 50,
+                                     seed: int = 0, line_repeat: int | None = None) -> pd.DataFrame:
+        """Energy change when the dipole glides one valley in random alloy cells.
+
+        For each seed, the same random decoration is applied to the relaxed
+        pure-host dipole at valley 0 and at valley 1 (identical cell and atom
+        order), and both are relaxed at fixed cell. Both cores move, so
+        ``dE_eV = E(valley 1) - E(valley 0)`` holds the contributions of two
+        dislocations; ``dE_per_core_eV`` is half of it. Use the alloy lattice
+        and elastic constants (``lattice_constant=``, ``elastic_constants=``)
+        when constructing the workflow. Rows are appended to
+        ``{host}_random_{label}_{L}b.csv`` and reused on restart.
+        """
+        from atomdefectkit.alloy_bulk import normalize_composition, species_counts
+
+        fractions = normalize_composition(composition)
+        cells = [self.prepare(line_repeat, valley) for valley in (0, 1)]
+        label = "".join(f"{element}{100 * value:g}" for element, value in fractions.items())
+        length = cells[0]["line_repeat"]
+        path = self.path(f"{self.host}_random_{label}_{length}b.csv")
+        done = pd.read_csv(path) if Path(path).is_file() else pd.DataFrame()
+        rows = done.to_dict("records")
+        finished = set(done["seed"]) if len(done) else set()
+        counts = species_counts(fractions, len(cells[0]["base"]))
+        for k in range(n_configs):
+            config_seed = seed + k
+            if config_seed in finished:
+                continue
+            symbols = np.concatenate([[element] * count for element, count in counts.items()])
+            np.random.default_rng(config_seed).shuffle(symbols)
+            energies, checks = [], []
+            for valley, cell in enumerate(cells):
+                atoms = cell["dislocation"].copy()
+                atoms.set_chemical_symbols(list(symbols))
+                logfile = f"random_{label}_{length}b_s{config_seed}_v{valley}.log"
+                relaxed, energy, max_force = self._relax(atoms, logfile)
+                energies.append(energy)
+                checks.append({**self.check_core(cell, relaxed), "max_force": max_force})
+            rows.append({"seed": config_seed, "line_repeat": length, "E_valley0_eV": energies[0],
+                         "E_valley1_eV": energies[1], "dE_eV": energies[1] - energies[0],
+                         "dE_per_core_eV": 0.5 * (energies[1] - energies[0]),
+                         "core_ok": checks[0]["core_ok"] and checks[1]["core_ok"],
+                         "core_shift_valley0_A": checks[0]["core_shift_A"],
+                         "core_shift_valley1_A": checks[1]["core_shift_A"],
+                         "max_force_eVA": max(check["max_force"] for check in checks)})
+            pd.DataFrame(rows).to_csv(path, index=False)
+        return pd.DataFrame(rows)
+
+    @staticmethod
+    def delta_ep_from_random(frame: pd.DataFrame, *, n_bootstrap: int = 2000, seed: int = 0) -> dict:
+        """``dE_p = std(dE_per_core) / (L/b)^(1/2)`` with a bootstrap 95 % interval.
+
+        ``dE_per_core`` is ``dE/2`` (both cores move). If the two cores sample
+        independent environments the per-core spread is ``std(dE)/sqrt(2)``
+        instead; that value is reported as ``dE_p_independent_eV``.
+        """
+        values = frame["dE_per_core_eV"].to_numpy()
+        length = float(frame["line_repeat"].iloc[0])
+        rng = np.random.default_rng(seed)
+        samples = rng.choice(values, size=(n_bootstrap, len(values)), replace=True).std(axis=1, ddof=1)
+        scale = 1.0 / np.sqrt(length)
+        spread = values.std(ddof=1)
+        return {"n_configs": len(values), "line_repeat": int(length), "dE_p_eV": float(spread * scale),
+                "dE_p_ci95_eV": [float(np.percentile(samples, 2.5) * scale),
+                                 float(np.percentile(samples, 97.5) * scale)],
+                "dE_p_independent_eV": float(np.sqrt(2.0) * spread * scale),
+                "n_core_not_ok": int((~frame["core_ok"].astype(str).str.lower().eq("true")).sum())}

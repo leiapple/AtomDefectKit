@@ -55,3 +55,15 @@ def test_shell_convergence_is_monotonic_in_the_map(ta_map):
     frame = screw.shell_convergence(sites)
     assert list(frame.shells) == sorted(sites.shell.unique())
     assert np.all(np.diff(frame.r_cut_A) > 0)
+
+
+def test_random_alloy_route_gives_finite_spread_and_resumes(tmp_path):
+    screw = make_screw(tmp_path)
+    frame = screw.random_alloy_valley_energies({"W": 0.8, "Ta": 0.2}, n_configs=3, seed=11)
+    summary = screw.delta_ep_from_random(frame)
+
+    assert list(frame.seed) == [11, 12, 13]
+    assert frame["dE_per_core_eV"].to_numpy() == pytest.approx(0.5 * frame["dE_eV"].to_numpy())
+    assert summary["dE_p_eV"] > 0 and summary["dE_p_ci95_eV"][0] <= summary["dE_p_ci95_eV"][1]
+    again = make_screw(tmp_path).random_alloy_valley_energies({"W": 0.8, "Ta": 0.2}, n_configs=3, seed=11)
+    assert again["dE_eV"].to_numpy() == pytest.approx(frame["dE_eV"].to_numpy())
