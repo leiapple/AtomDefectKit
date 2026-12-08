@@ -1,15 +1,18 @@
 import numpy as np
 import pytest
-from ase.calculators.calculator import Calculator
+from ase import Atoms
+from ase.calculators.calculator import Calculator, all_changes
 
 import atomdefectkit
 from atomdefectkit.b2 import (
+    EV_PER_ANGSTROM3_TO_GPA,
     B2Crystal,
     B2SlipSystem,
     B2Workflow,
-    EV_PER_ANGSTROM3_TO_GPA,
     estimate_sinusoidal_peierls_stress,
 )
+from atomdefectkit.stacking_fault import StackingFaultWorkflow
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 
 
 def test_b2_workflow_is_public_api():
@@ -71,7 +74,7 @@ def test_b2_workflow_passes_crystallographic_gamma_line(monkeypatch, tmp_path):
     class DummyStackingFault:
         def stacking_fault(self, **kwargs):
             captured.update(kwargs)
-            return [0.0, 0.1, 0.0]
+            return (np.array([0.0, 0.1, 0.0]) * EV_PER_A2_TO_J_PER_M2).tolist()
 
     workflow = B2Workflow(
         B2Crystal(("Ni", "Al"), lattice_constant=2.88),
@@ -127,7 +130,7 @@ def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
     class DummyStackingFault:
         def stacking_fault(self, **kwargs):
             captured.update(kwargs)
-            return [0.08, 0.04, 0.08]
+            return (np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2).tolist()
 
     workflow = B2Workflow(B2Crystal(("Al", "Ni"), 2.88),
                           calculator=Calculator(), working_dir=tmp_path)
@@ -141,3 +144,31 @@ def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
     fig, _, data = workflow.plot_gamma_lines({"transverse": energies})
     assert np.allclose(data.energy_meV_per_A2, [80, 40, 80])
     fig.clear()
+
+
+def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch, tmp_path):
+    class LinearEnergyCalculator(Calculator):
+        implemented_properties = ["energy"]
+
+        def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+            super().calculate(atoms, properties, system_changes)
+            self.results["energy"] = float(atoms.positions[:, 0].sum())
+
+    atoms = Atoms("AlNiAlNi", positions=[[0, 0, z] for z in range(4)],
+                  cell=[2, 2, 4], pbc=True)
+    calculator = LinearEnergyCalculator()
+    workflow = StackingFaultWorkflow(atoms, calculator, working_dir=tmp_path)
+    monkeypatch.setattr("atomdefectkit.stacking_fault.cut", lambda *args, **kwargs: atoms.copy())
+    monkeypatch.setattr("atomdefectkit.stacking_fault.rotate", lambda *args, **kwargs: None)
+
+    def attach_calculator(structure, **kwargs):
+        structure.calc = calculator
+        return structure
+
+    monkeypatch.setattr(workflow, "_relax", attach_calculator)
+    energies = workflow.stacking_fault(
+        a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=1.0,
+        num_steps=2, initial_shift=(0.4, 0, 0), write_xyz=False,
+    )
+    # Two shifted atoms, area=4 A^2: retain the initial fault's 0.2 eV/A^2.
+    assert np.allclose(energies, np.array([0.2, 0.45, 0.7]) * EV_PER_A2_TO_J_PER_M2)

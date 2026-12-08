@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
-from pathlib import Path
 from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Sequence
 
+import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from ase import Atoms
 from ase.data import atomic_numbers
 from ase.io import read
-import matplotlib.pyplot as plt
-import pandas as pd
 
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier
-
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 
 EV_PER_ANGSTROM3_TO_GPA = 160.2176634
 
@@ -277,7 +277,11 @@ class B2Workflow:
         write_xyz: bool = True,
         initial_translation: Sequence[float] = (0.0, 0.0, 0.0),
     ) -> list[float]:
-        """Calculate one ordered-B2 generalized stacking-fault line."""
+        """Return an ordered-B2 gamma line in eV/Angstrom^2.
+
+        The shared stacking-fault engine returns J/m^2. Convert at this API
+        boundary to retain the B2 result and combined-plot conventions.
+        """
         a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
         bulk = self.build_bulk()
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
@@ -304,7 +308,7 @@ class B2Workflow:
             info=label,
             working_dir=self.working_dir / "gamma_lines" / directory_label,
         )
-        return workflow.stacking_fault(
+        energies_j_per_m2 = workflow.stacking_fault(
             a=slip_system.direction,
             b=slip_system.transverse_direction,
             miller=slip_system.plane,
@@ -317,6 +321,7 @@ class B2Workflow:
             write_xyz=write_xyz,
             initial_shift=initial_shift,
         )
+        return (np.asarray(energies_j_per_m2) / EV_PER_A2_TO_J_PER_M2).tolist()
 
     def plot_gamma_lines(
         self,

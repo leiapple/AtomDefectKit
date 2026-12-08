@@ -1,9 +1,16 @@
 Ordered B2 workflow
 ===================
 
+Download the :download:`complete GRACE installation and usage guide <B2_GRACE_GUIDE.md>`.
+
 The B2 layer keeps crystal chemistry and slip geometry explicit while reusing
 AtomDefectKit's model loaders, bulk-property methods, stacking-fault workflow,
 and NEB implementation.
+
+``B2Workflow.calculate_gamma_line`` returns eV/Angstrom squared, converting
+from the shared stacking-fault engine's J/m squared convention. Individual
+path outputs use mJ/m squared; combined B2 plots and CSV files use
+meV/Angstrom squared.
 
 .. code-block:: python
 

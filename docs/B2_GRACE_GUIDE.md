@@ -1,6 +1,6 @@
 # AtomDefectKit: B2 Materials with GRACE Foundation Models
 
-This guide describes the B2 extension currently present in Lei's local AtomDefectKit checkout. It covers installation, ordered bulk calculations, generalized stacking-fault lines, plotting, and Peierls calculations from supplied dislocation endpoints.
+This guide describes the B2 extension in AtomDefectKit. It covers installation, ordered bulk calculations, generalized stacking-fault lines, plotting, and Peierls calculations from supplied dislocation endpoints.
 
 Local checkout:
 
@@ -8,7 +8,7 @@ Local checkout:
 /Users/leizhang/Nextcloud/5_Coding/G_github/ASDbcc
 ```
 
-The B2 additions are currently local changes. A fresh clone of the public repository must contain `src/atomdefectkit/b2.py` and `scripts/run_b2_grace.py` before the examples below will work. The name `ASDbcc` is the local directory name; the Python package is `atomdefectkit`.
+Use a checkout containing `src/atomdefectkit/b2.py` and `scripts/run_b2_grace.py`. The name `ASDbcc` is the local directory name in these examples; the Python package is `atomdefectkit`.
 
 ## 1. Scope and Current Status
 
@@ -27,7 +27,7 @@ The command-line driver computes:
 
 The current driver does not build B2 dislocation endpoints or calculate quadrupole core energies, elastic corrections, CRSS, finite-temperature properties, antisites, vacancies, or non-stoichiometric configurations. Gamma lines are one-dimensional paths, not complete two-dimensional gamma surfaces.
 
-**Gamma-energy units (corrected October 15, 2026):** the stacking-fault method now returns eV/Å², and the plots report meV/Å². Earlier versions incorrectly converted to J/m² before applying these labels; their labeled values were too large by approximately 16.0217662. Recalculate or correct outputs generated before this fix.
+**Gamma-energy units:** the shared `StackingFaultWorkflow` returns J/m² and writes individual-path outputs in mJ/m². `B2Workflow.calculate_gamma_line()` converts to eV/Å²; its combined plots and CSV report meV/Å². The conversion is explicit at the B2 API boundary. Earlier versions mislabeled converted values as eV/Å²; recalculate or correct those historical outputs.
 
 ## 2. Install in the Existing Local Checkout
 
@@ -67,7 +67,7 @@ cd AtomDefectKit
 uv sync --python 3.11 --extra grace
 ```
 
-Check that `src/atomdefectkit/b2.py` exists. Until these changes are published, transfer the updated checkout or apply its patch to the new checkout.
+Check that `src/atomdefectkit/b2.py` exists and record the Git revision used for each run.
 
 ## 3. Download and Select GRACE Models
 
@@ -80,14 +80,10 @@ uv run --extra grace grace_models download GRACE-1L-OMAT
 
 The first model load can require network access and a download. GRACE stores foundation models under `~/.cache/grace` by default. Current upstream documentation supports `GRACE_CACHE` for choosing a different directory; verify this against your installed TensorPotential version before using it on compute nodes.
 
-The current B2 command-line driver selects `GRACE-1L-OMAT` through these compatibility parameters:
+The B2 command-line driver selects `GRACE-1L-OMAT` by default through its exact model name:
 
 ```python
-model_parameters={
-    "model_size": "small",
-    "num_layers": 1,
-    "model_task": "OMAT",
-}
+model_parameters={"model_name": "GRACE-1L-OMAT"}
 ```
 
 The Python API also accepts an exact name:
@@ -171,7 +167,7 @@ B2_NiAl_grace/
 
 The combined CSV stores `slip_system`, `reaction_coordinate`, and `energy_meV_per_A2`. These gamma energies are in meV/Å² with the October 15 unit correction. The horizontal coordinate is the fraction of the specified translation, so different paths have different physical translation lengths.
 
-The maximum sampled gamma value gives a sampled unstable-fault energy after unit correction. The driver does not write a separately named unstable-fault or APB summary field. Confirm convergence with respect to layers, vacuum, sliding resolution, force tolerance, and model choice.
+The maximum sampled gamma value gives a sampled unstable-fault energy. Individual path plots, data and summary text use mJ/m²; the combined B2 plot and CSV use meV/Å². The driver does not write a separately named APB summary field. Confirm convergence with respect to layers, vacuum, sliding resolution, force tolerance, and model choice.
 
 ## 6. Use the Python API for Custom Paths and Models
 
