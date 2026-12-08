@@ -312,6 +312,41 @@ class Material:
         return site.species or self.species[0]
 
 
+#: Registered crystal prototypes keyed by lower-case name.
+PROTOTYPE_REGISTRY: dict[str, CrystalPrototype] = {}
+
+
+def register_prototype(prototype: CrystalPrototype, *, overwrite: bool = False) -> CrystalPrototype:
+    """Register a crystal prototype so materials can be created from its name, e.g. ``"b2"``.
+
+    Raises:
+        ValueError: If the name is already registered and ``overwrite`` is False.
+    """
+    key = prototype.name.lower()
+    if key in PROTOTYPE_REGISTRY and not overwrite and PROTOTYPE_REGISTRY[key] is not prototype:
+        raise ValueError(f"Crystal prototype {prototype.name!r} is already registered.")
+    PROTOTYPE_REGISTRY[key] = prototype
+    return prototype
+
+
+def get_prototype(name: str) -> CrystalPrototype:
+    """Return a registered crystal prototype by name (case-insensitive).
+
+    Raises:
+        KeyError: If no prototype with that name is registered.
+    """
+    try:
+        return PROTOTYPE_REGISTRY[name.lower()]
+    except KeyError:
+        known = ", ".join(sorted(PROTOTYPE_REGISTRY))
+        raise KeyError(f"Unknown crystal structure {name!r}. Registered structures: {known}.") from None
+
+
+def available_prototypes() -> list[str]:
+    """Return the names of all registered crystal prototypes."""
+    return sorted(PROTOTYPE_REGISTRY)
+
+
 #: Registered materials keyed by lower-case id.
 MATERIAL_REGISTRY: dict[str, Material] = {}
 

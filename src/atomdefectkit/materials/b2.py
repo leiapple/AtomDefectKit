@@ -5,7 +5,13 @@ from __future__ import annotations
 import numpy as np
 from ase import Atoms
 
-from atomdefectkit.materials.base import CrystalPrototype, SlipSystem
+from atomdefectkit.materials.base import (
+    CrystalPrototype,
+    Material,
+    SlipSystem,
+    register_material,
+    register_prototype,
+)
 
 
 def build_b2(species, lattice_constant) -> Atoms:
@@ -45,3 +51,15 @@ B2 = CrystalPrototype(
     surfaces=((1, 0, 0), (1, 1, 0)),
     stacking_faults=B2_STACKING_FAULTS,
 )
+register_prototype(B2)
+
+#: Starting lattice constants (Angstrom) for the B2 compounds in the GRACE guide,
+#: as ``(corner species, body-centre species, a0)``. They are starting guesses only.
+B2_COMPOUNDS = {
+    "NiAl": ("Ni", "Al", 2.88),
+    "CoTi": ("Co", "Ti", 3.00),
+    "FeAl": ("Fe", "Al", 2.90),
+}
+
+for _id, (_a, _b, _a0) in B2_COMPOUNDS.items():
+    register_material(Material(_id, (_a, _b), B2, _a0, description=f"B2 {_id}"))

@@ -14,8 +14,11 @@ The workflows take their structure-specific inputs from
 * a :class:`~atomdefectkit.materials.Material` combines a prototype with
   chemical species and a starting lattice constant.
 
-``BCC`` and ``B2`` prototypes ship with the package, and V, Nb, Ta, Mo and W are
-registered BCC materials. :func:`atomdefectkit.benchmarks.run_benchmark` runs
+``BCC`` and ``B2`` prototypes ship with the package; V, Nb, Ta, Mo and W are
+registered BCC materials and NiAl, CoTi and FeAl registered B2 compounds.
+:func:`~atomdefectkit.materials.resolve_material` builds any other material from
+a formula, a structure name and a starting lattice constant, e.g.
+``resolve_material("CuZn", 2.95, structure="b2")``. :func:`atomdefectkit.benchmarks.run_benchmark` runs
 every step the material's prototype defines and skips the rest:
 
 .. code-block:: python

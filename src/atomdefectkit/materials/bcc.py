@@ -16,6 +16,7 @@ from atomdefectkit.materials.base import (
     ScrewDislocationGeometry,
     SlipSystem,
     register_material,
+    register_prototype,
 )
 
 
@@ -88,6 +89,7 @@ BCC = CrystalPrototype(
     traction_surfaces=((1, 0, 0), (1, 1, 0)),
     screw=BCC_SCREW,
 )
+register_prototype(BCC)
 
 #: Initial lattice-parameter guesses (Angstrom) for the packaged BCC references.
 BCC_INITIAL_A0 = {"V": 2.997, "Nb": 3.307, "Ta": 3.163, "Mo": 3.319, "W": 3.185}

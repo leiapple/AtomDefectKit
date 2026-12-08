@@ -50,7 +50,10 @@ Workflows do not hard-code the crystal structure. Everything structure-specific
 screw-dislocation geometry) lives in a `CrystalPrototype` in
 `src/atomdefectkit/materials/`, and a `Material` combines a prototype with its
 species and a starting lattice constant. V, Nb, Ta, Mo and W are registered BCC
-materials; `B2` is a second prototype for ordered AB compounds.
+materials; `B2` is a second prototype for ordered AB compounds, with NiAl, CoTi
+and FeAl registered. Other compounds work from the command line with
+`--structure b2 --initial-a0 ...`, e.g. `--element CuZn` (species in formula
+order: Cu on the cube corners, Zn at the body centre).
 
 Add a material in an existing structure with one call:
 

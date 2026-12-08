@@ -210,13 +210,17 @@ gamma_lines = workflow.calculate_gamma_lines(
 
 The API returns arrays and a gamma-line dictionary in J/m². Bulk JSON serialization is performed by the command-line driver, not automatically by each API method. `calculate_gamma_lines()` saves the combined plot and CSV. To replot already available arrays, call `workflow.plot_gamma_lines(gamma_lines)`, which returns the figure path.
 
-The B2 paths also run through the generic benchmark, which writes one `stacking_fault_<path>.csv` per path in J/m²:
+The B2 paths also run through the generic benchmark, together with the vacancy and surface energies; it writes one `stacking_fault_<path>.csv` per path in J/m². NiAl, CoTi and FeAl are registered; other compounds need `--structure b2 --initial-a0 ...`:
+
+```bash
+uv run --extra grace python scripts/run_benchmark.py --model grace --element NiAl,CoTi,FeAl --device cpu
+```
 
 ```python
 from atomdefectkit import BasicProperties, run_benchmark
 
 run_benchmark(BasicProperties(model_name="grace", device="cpu", working_dir="B2_NiAl_bench"),
-              B2Crystal(("Ni", "Al"), 2.88).to_material(), label="GRACE", steps=["stacking_fault"])
+              "NiAl", label="GRACE", steps=["basic", "stacking_fault"])
 ```
 
 `translation_fraction` multiplies `a * direction`. Integer direction `(1, 1, 1)` with fraction 1 gives `a[111]`; fraction 0.5 gives `a/2[111]`. The slip direction must lie in the specified plane. Use a unique, filesystem-friendly name for every path.

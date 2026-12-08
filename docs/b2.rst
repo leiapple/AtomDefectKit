@@ -13,9 +13,22 @@ from the ``B2`` prototype in :mod:`atomdefectkit.materials`;
 
 ``B2Workflow.calculate_gamma_line`` returns J/m squared, like every other
 stacking-fault curve. The combined B2 plot and CSV file use mJ/m squared. The
-same gamma lines run through the generic benchmark with
-``run_benchmark(workflow, crystal.to_material(), steps=["stacking_fault"])``,
-which writes ``stacking_fault_011_100.csv`` and ``stacking_fault_1-10_111.csv``.
+same gamma lines run through the generic benchmark, which writes
+``stacking_fault_011_100.csv`` and ``stacking_fault_1-10_111.csv``. NiAl, CoTi
+and FeAl are registered B2 materials; other compounds need ``--structure b2``
+and ``--initial-a0``:
+
+.. code-block:: bash
+
+   uv run --extra grace python scripts/run_benchmark.py --model grace --element NiAl,CoTi,FeAl
+   uv run --extra grace python scripts/run_benchmark.py --model grace --element CuZn \
+       --structure b2 --initial-a0 2.95
+
+The benchmark runs the EOS, elastic constants, one vacancy (on the first
+sublattice), the (100) and (110) surface energies and both gamma lines; B2 has
+no phonon path, traction surfaces or screw geometry yet, so those steps are
+skipped. The (100) surface energy is the average of the A- and B-terminated
+faces, and the vacancy energy uses no chemical potentials.
 
 .. code-block:: python
 

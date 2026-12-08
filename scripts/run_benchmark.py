@@ -1,12 +1,16 @@
 """Run the AtomDefectKit defect benchmark for one model and one or more materials.
 
-Materials are registered ids (see ``atomdefectkit.available_materials()``);
-an unregistered element symbol is treated as a BCC metal and needs ``--initial-a0``.
+Materials are registered ids (see ``atomdefectkit.available_materials()``): the
+BCC metals V, Nb, Ta, Mo, W and the B2 compounds NiAl, CoTi, FeAl. Anything else
+needs ``--initial-a0`` and, if it is not BCC, ``--structure``; its species are
+read from the formula in order (``CuZn`` in B2: Cu on the corners, Zn at the centre).
 
 Examples::
 
     uv run --extra mace python scripts/run_benchmark.py --model mace --element Nb
     uv run --extra grace python scripts/run_benchmark.py --model grace --element V,Nb,Ta,Mo,W
+    uv run --extra grace python scripts/run_benchmark.py --model grace --element NiAl,CoTi,FeAl
+    uv run --extra grace python scripts/run_benchmark.py --model grace --element CuZn --structure b2 --initial-a0 2.95
     uv run --extra pace python scripts/run_benchmark.py --model pace \\
         --model-params '{"potential_file": "Nb/output_potential.yaml"}' --label ACE2025 \\
         --element Nb --steps basic,screw
@@ -25,7 +29,7 @@ import logging
 
 from atomdefectkit import BasicProperties, available_materials
 from atomdefectkit.benchmarks import run_benchmark
-from atomdefectkit.materials import resolve_material
+from atomdefectkit.materials import available_prototypes, resolve_material
 from atomdefectkit.steps import available_steps, resolve_steps
 from atomdefectkit.steps import step_options as merge_step_options
 
@@ -85,6 +89,13 @@ def parse_args(argv=None):
         help=f"Material id or comma-separated list. Registered: {','.join(available_materials())}.",
     )
     parser.add_argument(
+        "--structure",
+        default=None,
+        type=str.lower,
+        choices=available_prototypes(),
+        help="Crystal structure of unregistered materials (default bcc); checked against registered ones.",
+    )
+    parser.add_argument(
         "--initial-a0",
         type=float,
         default=None,
@@ -128,7 +139,7 @@ def main(argv=None):
     if args.working_dir is not None and len(elements) > 1:
         raise SystemExit("--working-dir can only be used with a single material.")
     try:
-        materials = [resolve_material(element, args.initial_a0) for element in elements]
+        materials = [resolve_material(element, args.initial_a0, structure=args.structure) for element in elements]
         # Check steps and options before loading the model.
         merge_step_options(resolve_steps(steps), step_options)
     except ValueError as exc:
