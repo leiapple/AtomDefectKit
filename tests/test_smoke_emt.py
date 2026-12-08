@@ -4,6 +4,8 @@ EMT only covers FCC metals, so these tests check that the workflows run and
 return sensible values, not that BCC physics is reproduced.
 """
 
+import json
+
 import numpy as np
 import pytest
 from ase import Atoms
@@ -56,21 +58,19 @@ def test_surface_and_vacancy_energies_are_physical(cu_workflow):
     assert 0.5 < e_vac < 2.0
 
 
-def test_stacking_fault_writes_curve_and_summary_separately(tmp_path):
+def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
     workflow = StackingFaultWorkflow(atoms, EMT(), formula="Cu", info="EMT", working_dir=tmp_path)
+    kwargs = dict(a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False)
 
-    energies = workflow.stacking_fault(
-        a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False
-    )
+    curve = workflow.calculate(**kwargs)
+    energies = workflow.stacking_fault(**kwargs)
 
-    curve_lines = (tmp_path / "Cu_0-0-1_stacking_fault.out").read_text().splitlines()
-    summary = (tmp_path / "Cu_stacking_fault_summary.txt").read_text()
-    assert len(energies) == 3
-    assert energies[0] == 0.0
-    assert curve_lines[0] == "Reaction_Coordinate   Energy(mJ/m^2)"
-    assert len(curve_lines) == 4
-    assert "Stacking_Fault" in summary and "mJ/m^2" in summary
+    assert curve.label == "EMT"
+    assert np.allclose(curve.displacements, [0.0, 0.5, 1.0])
+    assert curve.energies[0] == 0.0
+    assert energies == pytest.approx(curve.energies.tolist())
+    assert not list(tmp_path.glob("*.out")) and not list(tmp_path.glob("*.png")) and not list(tmp_path.glob("*.txt"))
 
 
 def test_pure_traction_separation_runs(tmp_path):
@@ -86,6 +86,12 @@ def test_pure_traction_separation_runs(tmp_path):
     assert results["sigma_max_GPa"] > 0.0
     assert results["surface_energy_J_m2"] > 0.0
     assert len(results["traction"]) == 9
+
+    csv_path = workflow.save_pure_separation(results, tmp_path / "traction_separation_100.csv")
+    figure = workflow.plot_pure_separation(results)
+    data = np.genfromtxt(csv_path, delimiter=",", names=True)
+    assert np.allclose(data["traction"], results["traction"])
+    assert figure.endswith("pure_traction_separation.png")
 
 
 def test_odd_hydrogen_count_is_rejected(tmp_path):
@@ -115,7 +121,7 @@ def test_neb_pbc_unwrap_matches_brute_force_search():
 
 
 def test_benchmark_rejects_unknown_steps(cu_workflow):
-    with pytest.raises(ValueError, match="Unknown benchmark steps"):
+    with pytest.raises(ValueError, match="Unknown benchmark step 'not-a-step'"):
         run_bcc_benchmark(cu_workflow, "Nb", steps=["basic", "not-a-step"])
 
 
@@ -125,7 +131,24 @@ def test_benchmark_basic_step_runs_end_to_end(tmp_path):
 
     results = run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, label="EMT", steps=["basic"])
 
-    saved = (tmp_path / "Cu_basicProp.json").read_text()
-    assert results["a0"] > 0.0
+    saved = json.loads((tmp_path / "basic_properties.json").read_text())
+    summary = json.loads((tmp_path / "results.json").read_text())
+    assert results["basic"]["a0"] > 0.0
     assert "inter_100_formation_energy" in saved
-    assert (tmp_path / "comparison.pdf").is_file()
+    assert (tmp_path / "figures" / "basic_properties.png").is_file()
+    assert (tmp_path / "logs" / "basic" / "relax_box.log").is_file()
+    assert summary["steps"] == ["basic"] and summary["label"] == "EMT"
+    assert summary["results"]["basic"]["C11"] == saved["C11"]
+    assert "atoms" not in summary["results"]["basic"]
+    # No DFT comparison is made by the benchmark.
+    assert not list(tmp_path.rglob("comparison*"))
+
+
+def test_benchmark_without_plots_writes_no_figures(tmp_path):
+    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
+
+    run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
+                      step_options={"basic": {"eos_scales": (0.97, 1.03, 7)}})
+
+    assert not (tmp_path / "figures").exists()
+    assert len(json.loads((tmp_path / "basic_properties.json").read_text())["volumes"]) == 7

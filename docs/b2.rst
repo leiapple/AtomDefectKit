@@ -11,10 +11,11 @@ from the ``B2`` prototype in :mod:`atomdefectkit.materials`;
 ``B2Crystal.to_material()`` returns a material usable with
 :func:`atomdefectkit.benchmarks.run_benchmark`.
 
-``B2Workflow.calculate_gamma_line`` returns eV/Angstrom squared, converting
-from the shared stacking-fault engine's J/m squared convention. Individual
-path outputs use mJ/m squared; combined B2 plots and CSV files use
-meV/Angstrom squared.
+``B2Workflow.calculate_gamma_line`` returns J/m squared, like every other
+stacking-fault curve. The combined B2 plot and CSV file use mJ/m squared. The
+same gamma lines run through the generic benchmark with
+``run_benchmark(workflow, crystal.to_material(), steps=["stacking_fault"])``,
+which writes ``stacking_fault_011_100.csv`` and ``stacking_fault_1-10_111.csv``.
 
 .. code-block:: python
 
@@ -53,9 +54,9 @@ meV/Angstrom squared.
        lattice_constant=a0,
    )
 
-Each path retains its individual stacking-fault plot. The multi-path method also
-writes ``gamma_lines/b2_gamma_lines.csv`` and
-``gamma_lines/b2_gamma_lines.png`` for direct comparison. The full
+The multi-path method writes ``gamma_lines/b2_gamma_lines.csv`` (columns
+``slip_system``, ``reaction_coordinate``, ``energy_mJ_per_m2``) and
+``gamma_lines/b2_gamma_lines.png``. The full
 ``<111>`` translation is used so that the ordered lattice is restored at the
 endpoint; the half-translation APB-related state appears at reaction coordinate
 0.5.
@@ -65,9 +66,11 @@ configurations. This is deliberate: B2 dislocation construction, core type,
 cell multiplicity, and sublattice ordering must be selected explicitly rather
 than inherited from the elemental BCC defaults.
 
-The endpoint workflow also requires ``dislocation_count``. Its saved CSV keeps
-both the total cell energy and the relative energy per dislocation, avoiding
-the factor-of-two assumption used by the original elemental-BCC dipole plotter.
+The endpoint workflow also requires ``dislocation_count``; the barrier is
+divided by it instead of assuming a two-dislocation dipole cell.
+``plot_barrier()`` writes ``peierls_barrier.csv`` in meV per dislocation, and
+``barrier_profile()`` returns both the total cell energy and the energy per
+dislocation.
 
 Peierls stress convention
 --------------------------

@@ -76,9 +76,10 @@ Inspect bundled model loaders programmatically:
 Notes
 -----
 
-The package bundles reference DFT JSON files used by
-``BasicProperties.plot_comparison()``, so comparison plots work when the
-package is installed outside the source tree as well.
+Benchmark runs write model results only. The package bundles DFT reference
+data, which ``scripts/compare_with_dft.py`` overlays on a finished run, also
+when the package is installed outside the source tree. See
+:doc:`workflows` for the output files.
 
 For a broader description of supported installation patterns, see
 :doc:`installation`. For script-level usage patterns, see :doc:`examples`.

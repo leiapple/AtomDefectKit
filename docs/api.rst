@@ -8,8 +8,11 @@ Top-level package
 -----------------
 
 .. automodule:: atomdefectkit
-   :members:
-   :undoc-members:
+   :members: available_models, available_model_metadata
+
+The package root re-exports the main classes and functions, e.g.
+``atomdefectkit.BasicProperties`` or ``atomdefectkit.run_benchmark``; they are
+documented in their modules below.
 
 Materials
 ---------
@@ -25,6 +28,36 @@ Materials
    :members:
 
 .. automodule:: atomdefectkit.materials.b2
+   :members:
+
+Calculations and results
+------------------------
+
+.. automodule:: atomdefectkit.bulk
+   :members:
+
+.. automodule:: atomdefectkit.point_defects
+   :members:
+
+.. automodule:: atomdefectkit.surfaces
+   :members:
+
+.. automodule:: atomdefectkit.phonons
+   :members:
+
+.. automodule:: atomdefectkit.results
+   :members:
+
+.. automodule:: atomdefectkit.plotting
+   :members:
+
+Benchmark
+---------
+
+.. automodule:: atomdefectkit.benchmarks
+   :members:
+
+.. automodule:: atomdefectkit.steps
    :members:
 
 Core workflows
@@ -51,10 +84,6 @@ Core workflows
    :undoc-members:
 
 .. automodule:: atomdefectkit.traction_separation
-   :members:
-   :undoc-members:
-
-.. automodule:: atomdefectkit.benchmarks
    :members:
    :undoc-members:
 

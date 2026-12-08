@@ -27,7 +27,7 @@ The command-line driver computes:
 
 The current driver does not build B2 dislocation endpoints or calculate quadrupole core energies, elastic corrections, CRSS, finite-temperature properties, antisites, vacancies, or non-stoichiometric configurations. Gamma lines are one-dimensional paths, not complete two-dimensional gamma surfaces.
 
-**Gamma-energy units:** the shared `StackingFaultWorkflow` returns J/m² and writes individual-path outputs in mJ/m². `B2Workflow.calculate_gamma_line()` converts to eV/Å²; its combined plots and CSV report meV/Å². The conversion is explicit at the B2 API boundary. Earlier versions mislabeled converted values as eV/Å²; recalculate or correct those historical outputs.
+**Gamma-energy units:** `B2Workflow.calculate_gamma_line()` returns J/m², the same unit as the shared `StackingFaultWorkflow`; the combined plots and CSV report mJ/m². Earlier versions returned eV/Å² and wrote meV/Å² (1 meV/Å² = 16.02 mJ/m²), and before that mislabeled converted values as eV/Å²; recalculate or convert those historical outputs.
 
 ## 2. Install in the Existing Local Checkout
 
@@ -150,7 +150,7 @@ For the second path, reaction coordinate 0.5 corresponds to `a/2[111]`, which ex
 
 Defaults are 24 atomic layers, 20 sliding increments (21 sampled structures), a force tolerance of 0.01 eV/Å, and up to 1000 optimization steps per shifted structure. Atomic relaxation is restricted to the fault-plane normal. The inherited method adds 10 Å vacuum on each side along the slab normal.
 
-Outputs include individual path plots and trajectories plus:
+Outputs:
 
 ```text
 B2_NiAl_grace/
@@ -159,15 +159,13 @@ B2_NiAl_grace/
         b2_gamma_lines.png
         b2_gamma_lines.csv
         <sanitized-path-name>/
-            <formula>_<plane>_stacking_fault.png
-            <formula>_<plane>_stacking_fault.out
             <formula>_<plane>_StackingFault.xyz
             stacking_fault_step_<index>.log
 ```
 
-The combined CSV stores `slip_system`, `reaction_coordinate`, and `energy_meV_per_A2`. These gamma energies are in meV/Å² with the October 15 unit correction. The horizontal coordinate is the fraction of the specified translation, so different paths have different physical translation lengths.
+The combined CSV stores `slip_system`, `reaction_coordinate`, and `energy_mJ_per_m2`. The Python API returns gamma lines in J/m², like every other stacking-fault curve in AtomDefectKit; the CSV and plot use mJ/m². The horizontal coordinate is the fraction of the specified translation, so different paths have different physical translation lengths.
 
-The maximum sampled gamma value gives a sampled unstable-fault energy. Individual path plots, data and summary text use mJ/m²; the combined B2 plot and CSV use meV/Å². The driver does not write a separately named APB summary field. Confirm convergence with respect to layers, vacuum, sliding resolution, force tolerance, and model choice.
+The maximum sampled gamma value gives a sampled unstable-fault energy. The driver does not write a separately named APB summary field. Confirm convergence with respect to layers, vacuum, sliding resolution, force tolerance, and model choice.
 
 ## 6. Use the Python API for Custom Paths and Models
 
@@ -210,7 +208,16 @@ gamma_lines = workflow.calculate_gamma_lines(
 
 `fix_normal=False` permits normal-only relaxation. `fix_normal=True` instead fixes normal motion and permits in-plane relaxation; it is a different constraint and can relax the imposed sliding displacement. Use normal-only relaxation for the initial gamma benchmark unless a different constraint is deliberately required.
 
-The API returns arrays and a gamma-line dictionary. Bulk JSON serialization is performed by the command-line driver, not automatically by each API method. `calculate_gamma_lines()` saves the combined plot and CSV. To replot already available arrays, call `workflow.plot_gamma_lines(gamma_lines)`.
+The API returns arrays and a gamma-line dictionary in J/m². Bulk JSON serialization is performed by the command-line driver, not automatically by each API method. `calculate_gamma_lines()` saves the combined plot and CSV. To replot already available arrays, call `workflow.plot_gamma_lines(gamma_lines)`, which returns the figure path.
+
+The B2 paths also run through the generic benchmark, which writes one `stacking_fault_<path>.csv` per path in J/m²:
+
+```python
+from atomdefectkit import BasicProperties, run_benchmark
+
+run_benchmark(BasicProperties(model_name="grace", device="cpu", working_dir="B2_NiAl_bench"),
+              B2Crystal(("Ni", "Al"), 2.88).to_material(), label="GRACE", steps=["stacking_fault"])
+```
 
 `translation_fraction` multiplies `a * direction`. Integer direction `(1, 1, 1)` with fraction 1 gives `a[111]`; fraction 0.5 gives `a/2[111]`. The slip direction must lie in the specified plane. Use a unique, filesystem-friendly name for every path.
 
@@ -282,12 +289,13 @@ images = peierls.run_neb(
     require_same_cell=True,
     preserve_constraints=True,
 )
-fig, ax, data = peierls.plot_barrier(compound="NiAl")
+barrier = peierls.plot_barrier(compound="NiAl")   # PeierlsBarrierResult, meV per dislocation
+profile = peierls.barrier_profile()               # total and per-dislocation energies in eV
 ```
 
 The inherited general NEB interface can rescale a final cell to match the initial one when `require_same_cell=False`. Its default interpolation also removes mean translation and drops atomic constraints. Use the explicit settings above when fixed boundary atoms and identical cells are part of the intended experiment, and inspect the interpolated images.
 
-The B2 barrier CSV contains total cell energies and relative energies per dislocation. These are eV, not eV per unit dislocation length. CSV, plot, NEB trajectory, and optimizer log are written under `peierls_barrier/screw_disloc/` because the inherited workflow appends that subdirectory.
+`peierls_barrier.csv` holds `reaction_coordinate,energy_meV_per_dislocation`: the energy relative to the lowest image divided by `dislocation_count`. `barrier_profile()` returns the total cell energies as well. These are energies per dislocation, not per unit dislocation length. CSV, plot, NEB trajectory, and optimizer log are written under `peierls_barrier/screw_disloc/` because the inherited workflow appends that subdirectory.
 
 Verify optimizer convergence, endpoint energy differences, image resolution, retained core type, and displacement of each dislocation. A barrier calculation does not establish CRSS under a finite-temperature loading protocol.
 

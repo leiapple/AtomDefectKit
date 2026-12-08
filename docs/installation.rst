@@ -158,6 +158,5 @@ On HPC systems, it is often useful to put caches on scratch storage:
    export MPLCONFIGDIR=$SCRATCH/matplotlib
 
 If the package is installed into a clean scratch directory, the bundled
-reference DFT JSON files are still available to
-``BasicProperties.plot_comparison()`` because they are shipped with the
-package.
+DFT reference data are still available to ``scripts/compare_with_dft.py``
+because they are shipped with the package.

@@ -10,6 +10,11 @@ Examples::
     uv run --extra pace python scripts/run_benchmark.py --model pace \\
         --model-params '{"potential_file": "Nb/output_potential.yaml"}' --label ACE2025 \\
         --element Nb --steps basic,screw
+    uv run --extra mace python scripts/run_benchmark.py --model mace --element W \\
+        --step-options '{"stacking_fault": {"num_steps": {"110": 30}}}'
+
+Outputs model results only; compare with DFT afterwards with
+``scripts/compare_with_dft.py <output directory>``.
 """
 
 from __future__ import annotations
@@ -19,8 +24,10 @@ import json
 import logging
 
 from atomdefectkit import BasicProperties, available_materials
-from atomdefectkit.benchmarks import ALL_STEPS, run_benchmark
+from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.materials import resolve_material
+from atomdefectkit.steps import available_steps, resolve_steps
+from atomdefectkit.steps import step_options as merge_step_options
 
 #: Parameters, device and label used for each backend in the published benchmarks.
 MODEL_PRESETS = {
@@ -52,14 +59,16 @@ MODEL_PRESETS = {
     "pace": {
         "params": {},
         "label": "ACE",
-        "sf_num_steps": {"110": 50, "112": 50},
-        "ts_cell_optimizer": "SciPyFminCG",
+        "step_options": {
+            "stacking_fault": {"num_steps": {"110": 50, "112": 50}},
+            "traction_separation": {"cell_optimizer": "SciPyFminCG"},
+        },
     },
 }
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Run the BCC defect benchmark for one model.")
+    parser = argparse.ArgumentParser(description="Run the defect benchmark for one model.")
     parser.add_argument("--model", required=True, help="Registered model backend, e.g. mace, grace, pace.")
     parser.add_argument(
         "--model-params",
@@ -83,9 +92,16 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--steps",
-        default=",".join(ALL_STEPS),
-        help=f"Comma-separated subset of: {','.join(ALL_STEPS)}.",
+        default=",".join(available_steps()),
+        help=f"Comma-separated subset of: {','.join(available_steps())}.",
     )
+    parser.add_argument(
+        "--step-options",
+        default=None,
+        help="JSON object of per-step options merged over the preset, "
+        "e.g. '{\"stacking_fault\": {\"fmax\": 0.01}}'.",
+    )
+    parser.add_argument("--no-plots", action="store_true", help="Do not write figures.")
     parser.add_argument(
         "--working-dir",
         default=None,
@@ -104,12 +120,17 @@ def main(argv=None):
     label = args.label or preset.get("label", model)
     elements = [element.strip() for element in args.element.split(",") if element.strip()]
     steps = [step.strip() for step in args.steps.split(",") if step.strip()]
+    step_options = {name: dict(values) for name, values in preset.get("step_options", {}).items()}
+    for name, values in json.loads(args.step_options or "{}").items():
+        step_options.setdefault(name, {}).update(values)
     if args.initial_a0 is not None and len(elements) > 1:
         raise SystemExit("--initial-a0 can only be used with a single material.")
     if args.working_dir is not None and len(elements) > 1:
         raise SystemExit("--working-dir can only be used with a single material.")
     try:
         materials = [resolve_material(element, args.initial_a0) for element in elements]
+        # Check steps and options before loading the model.
+        merge_step_options(resolve_steps(steps), step_options)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
@@ -128,8 +149,8 @@ def main(argv=None):
             material,
             label=label,
             steps=steps,
-            sf_num_steps=preset.get("sf_num_steps"),
-            ts_cell_optimizer=preset.get("ts_cell_optimizer", "FIRE"),
+            step_options=step_options,
+            plot=not args.no_plots,
         )
 
 

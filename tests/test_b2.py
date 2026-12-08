@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 from ase import Atoms
 from ase.calculators.calculator import Calculator, all_changes
@@ -94,7 +95,8 @@ def test_b2_workflow_passes_crystallographic_gamma_line(monkeypatch, tmp_path):
 
     energies = workflow.calculate_gamma_line(slip, write_xyz=False)
 
-    assert energies == [0.0, 0.1, 0.0]
+    # Gamma lines are in J/m^2, like every other stacking-fault curve.
+    assert energies == pytest.approx(np.array([0.0, 0.1, 0.0]) * EV_PER_A2_TO_J_PER_M2)
     assert captured["a"] == (1, 0, 0)
     assert captured["b"] == (0, 1, -1)
     assert captured["miller"] == (0, 1, 1)
@@ -110,18 +112,18 @@ def test_combined_gamma_line_plot_writes_csv_and_figure(tmp_path):
         working_dir=tmp_path,
     )
 
-    fig, _, data = workflow.plot_gamma_lines(
+    figure = workflow.plot_gamma_lines(
         {
             "{011}<100>": [0.0, 0.10, 0.0],
             "{1-10}<111>": [0.0, 0.08, 0.04, 0.08, 0.0],
         }
     )
 
+    data = pd.read_csv(tmp_path / "gamma_lines" / "b2_gamma_lines.csv")
     assert len(data) == 8
     assert set(data["slip_system"]) == {"{011}<100>", "{1-10}<111>"}
-    assert (tmp_path / "gamma_lines" / "b2_gamma_lines.csv").is_file()
+    assert figure == str(tmp_path / "gamma_lines" / "b2_gamma_lines.png")
     assert (tmp_path / "gamma_lines" / "b2_gamma_lines.png").is_file()
-    fig.clear()
 
 
 def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
@@ -141,9 +143,9 @@ def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
         initial_translation=(0, 0, 0.5),
     )
     assert np.allclose(captured["initial_shift"], [0, 1.44, 0])
-    fig, _, data = workflow.plot_gamma_lines({"transverse": energies})
-    assert np.allclose(data.energy_meV_per_A2, [80, 40, 80])
-    fig.clear()
+    workflow.plot_gamma_lines({"transverse": energies})
+    data = pd.read_csv(tmp_path / "gamma_lines" / "b2_gamma_lines.csv")
+    assert np.allclose(data.energy_mJ_per_m2, np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2 * 1000)
 
 
 def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch, tmp_path):
@@ -172,3 +174,30 @@ def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch
     )
     # Two shifted atoms, area=4 A^2: retain the initial fault's 0.2 eV/A^2.
     assert np.allclose(energies, np.array([0.2, 0.45, 0.7]) * EV_PER_A2_TO_J_PER_M2)
+
+
+def test_b2_peierls_barrier_divides_by_dislocation_count(tmp_path):
+    from ase.calculators.emt import EMT
+    from ase.io import write
+
+    from atomdefectkit.b2 import B2PeierlsBarrier
+
+    initial = Atoms("Ni2", positions=[[0, 0, 0], [1.8, 1.8, 1.8]], cell=[3.6] * 3, pbc=True)
+    final = initial.copy()
+    workflow = B2PeierlsBarrier(initial, final, EMT(), model_name="EMT", n_images=3,
+                                working_dir=tmp_path, dislocation_count=4)
+    images = []
+    for shift in (0.0, 0.1, 0.0):
+        image = initial.copy()
+        image.positions[0, 0] += shift
+        images.append(image)
+    write(workflow.path("neb.traj"), images)
+
+    result = workflow.plot_barrier("NiAl")
+    profile = workflow.barrier_profile()
+
+    assert result.label == "EMT"
+    assert np.allclose(result.energy_mev, profile.relative_energy_per_dislocation_eV * 1000)
+    assert np.allclose(profile.relative_total_energy_eV / 4, profile.relative_energy_per_dislocation_eV)
+    assert (tmp_path / "screw_disloc" / "peierls_barrier.csv").is_file()
+    assert (tmp_path / "screw_disloc" / "peierls_barrier.png").is_file()

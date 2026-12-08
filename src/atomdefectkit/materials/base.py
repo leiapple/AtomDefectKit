@@ -3,8 +3,8 @@
 A :class:`CrystalPrototype` holds everything that depends on the crystal
 structure only: how to build the conventional cell, which interstitial sites,
 surfaces and slip systems to study, the phonon band path and the screw
-dislocation geometry. A :class:`Material` combines a prototype with chemical
-species, a starting lattice constant and the id of its packaged reference data.
+dislocation geometry. A :class:`~atomdefectkit.materials.base.Material` combines a prototype with chemical
+species and a starting lattice constant.
 
 Workflows read these objects instead of hard-coding BCC geometry, so a new
 material is a :func:`register_material` call and a new crystal structure is a
@@ -267,13 +267,11 @@ class Material:
     """A chemical system in a given crystal structure.
 
     Args:
-        id: Unique id, e.g. ``"W"`` or ``"NiAl"``. Also the default reference-data folder.
+        id: Unique id, e.g. ``"W"`` or ``"NiAl"``. Packaged reference data, if
+            any, are in ``atomdefectkit/data/<id>/``.
         species: Chemical species in the order the prototype expects.
         prototype: Crystal structure.
         initial_a0: Starting lattice-constant guess in Angstrom.
-        reference: Reference-data folder under ``atomdefectkit/data``. ``None``
-            (the default) uses ``id``. A folder that does not exist simply
-            means no reference curves are plotted.
         description: Free-text description.
     """
 
@@ -281,7 +279,6 @@ class Material:
     species: tuple[str, ...]
     prototype: CrystalPrototype
     initial_a0: float
-    reference: str | None = None
     description: str = ""
 
     def __post_init__(self) -> None:
@@ -301,11 +298,6 @@ class Material:
     def formula(self) -> str:
         """Return the species concatenated, e.g. ``"NiAl"``."""
         return "".join(self.species)
-
-    @property
-    def reference_id(self) -> str:
-        """Return the reference-data folder for this material."""
-        return self.reference or self.id
 
     @property
     def structure(self) -> str:

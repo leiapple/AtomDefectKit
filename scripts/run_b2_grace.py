@@ -1,4 +1,10 @@
-"""Run the initial ordered-B2 GRACE benchmark workflow."""
+"""Run the ordered-B2 GRACE workflow: EOS, elastic constants, gamma lines and an optional Peierls barrier.
+
+Gamma lines are in J/m^2 (``gamma_lines/b2_gamma_lines.csv`` in mJ/m^2). The
+same gamma lines also run through the generic benchmark::
+
+    run_benchmark(workflow, B2Crystal(("Ni", "Al"), 2.88).to_material(), steps=["stacking_fault"])
+"""
 
 from __future__ import annotations
 

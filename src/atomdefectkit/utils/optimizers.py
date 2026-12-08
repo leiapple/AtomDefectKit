@@ -113,3 +113,24 @@ def relax(
         run_kwargs["steps"] = steps
     build_optimizer(target, optimizer, logfile=logfile).run(**run_kwargs)
     return atoms
+
+
+def relax_two_stage(atoms, calculator=None, fmax_fire=0.01, fmax_bfgs=0.001, logfile_prefix=None):
+    """Relax atomic positions with FIRE, then refine with BFGS.
+
+    Args:
+        atoms: Structure to relax in place.
+        calculator: Optional calculator attached before relaxing.
+        fmax_fire: Force threshold for the FIRE stage.
+        fmax_bfgs: Force threshold for the BFGS stage.
+        logfile_prefix: Optional path prefix; logs go to ``<prefix>_fire_relax.log``
+            and ``<prefix>_bfgs_relax.log``. ``None`` writes no logs.
+
+    Returns:
+        ase.Atoms: The relaxed ``atoms``.
+    """
+    fire_log = None if logfile_prefix is None else f"{logfile_prefix}_fire_relax.log"
+    bfgs_log = None if logfile_prefix is None else f"{logfile_prefix}_bfgs_relax.log"
+    relax(atoms, calculator, "FIRE", fmax=fmax_fire, logfile=fire_log)
+    relax(atoms, calculator, "BFGS", fmax=fmax_bfgs, logfile=bfgs_log)
+    return atoms

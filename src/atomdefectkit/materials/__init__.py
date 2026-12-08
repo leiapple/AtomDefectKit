@@ -66,7 +66,7 @@ __all__ = [
 
 
 def resolve_material(material, initial_a0: float | None = None) -> Material:
-    """Return ``material`` as a :class:`Material`, optionally with a new ``initial_a0``.
+    """Return ``material`` as a :class:`~atomdefectkit.materials.base.Material`, optionally with a new ``initial_a0``.
 
     A string is looked up in the registry; an unregistered element symbol is
     treated as a BCC metal, which keeps the element-symbol APIs working.

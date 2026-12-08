@@ -12,8 +12,7 @@ The workflows take their structure-specific inputs from
   supercell, surfaces, phonon band path, stacking-fault slip systems,
   traction-separation surfaces and screw-dislocation geometry;
 * a :class:`~atomdefectkit.materials.Material` combines a prototype with
-  chemical species, a starting lattice constant and the id of its packaged
-  reference data.
+  chemical species and a starting lattice constant.
 
 ``BCC`` and ``B2`` prototypes ship with the package, and V, Nb, Ta, Mo and W are
 registered BCC materials. :func:`atomdefectkit.benchmarks.run_benchmark` runs
@@ -29,8 +28,64 @@ every step the material's prototype defines and skips the rest:
    workflow = BasicProperties(model_name="mace", working_dir="Test_Cr_mace")
    run_benchmark(workflow, "Cr", label="MACE", steps=["basic", "stacking_fault"])
 
-Reference data
-^^^^^^^^^^^^^^
+Benchmark steps and options
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The benchmark is a list of registered steps (:mod:`atomdefectkit.steps`):
+``basic``, ``phonon``, ``stacking_fault``, ``traction_separation`` and
+``screw``. Requirements run automatically (every built-in step needs
+``basic``). Each step has named options with defaults, changed per run with
+``step_options``; unknown steps or options raise before any calculation:
+
+.. code-block:: python
+
+   run_benchmark(
+       workflow, "W", label="MACE",
+       steps=["stacking_fault", "screw"],
+       step_options={
+           "stacking_fault": {"num_steps": {"110": 30, "112": 40}, "fmax": 0.01},
+           "screw": {"n_images": 9},
+       },
+       plot=False,
+   )
+
+``atomdefectkit.steps.get_step("stacking_fault").options`` lists a step's
+options and defaults. Add a step with :func:`atomdefectkit.steps.register_step`:
+
+.. code-block:: python
+
+   from atomdefectkit import register_step
+
+   @register_step("volume_per_atom", requires=("basic",), options={"scale": 1.0})
+   def volume_per_atom(ctx):
+       """Volume per atom of the equilibrium cell."""
+       atoms = ctx.results["basic"]["atoms"]
+       return {"value": ctx.options["scale"] * atoms.get_volume() / len(atoms)}
+
+The step receives a :class:`~atomdefectkit.steps.BenchmarkContext` with the
+workflow, material, label, options and earlier results, and returns a
+dictionary. Its JSON-serializable part is saved in ``results.json``.
+
+Outputs
+^^^^^^^
+
+``run_benchmark`` writes model results only, in files whose names and columns
+match the packaged DFT data:
+
+.. code-block:: text
+
+   results.json                    summary of every step that ran
+   basic_properties.json           volumes/energies per atom, C11/C12/C44, surface and defect energies
+   phonon_bands.json
+   stacking_fault_<plane>.csv      reaction_coordinate,energy_J_per_m2
+   traction_separation_<hkl>.csv   separation,traction (Angstrom, GPa)
+   peierls_barrier.csv             reaction_coordinate,energy_meV_per_dislocation
+   core_trajectory.csv
+   figures/                        model-only figures
+   logs/  stacking_fault/  traction_separation/  screw_disloc/   logs and trajectories
+
+Comparing with DFT
+^^^^^^^^^^^^^^^^^^
 
 DFT reference data live in ``atomdefectkit/data/<material id>/``. Each folder
 has a ``manifest.json`` that maps data keys such as ``basic_properties``,
@@ -39,12 +94,43 @@ columns and units. Look files up with
 :func:`atomdefectkit.data.reference_file`; adding data for a new material only
 needs a new folder.
 
+The comparison is post-processing. ``scripts/compare_with_dft.py`` reads a
+finished run, writes overlay figures and a ``differences.csv`` table to
+``<run>/comparison/``, and accepts your own reference folder with
+``--reference-dir``:
+
+.. code-block:: bash
+
+   python scripts/compare_with_dft.py Test_W_mace
+   python scripts/compare_with_dft.py Test_W_mace Test_W_grace --material W
+
+Every function in :mod:`atomdefectkit.plotting` takes one dataset or a mapping
+``{label: dataset}``, so the same functions overlay any datasets:
+
+.. code-block:: python
+
+   from atomdefectkit.data import reference_file
+   from atomdefectkit.plotting import plot_stacking_fault
+   from atomdefectkit.stacking_fault import StackingFaultCurve
+
+   plot_stacking_fault(
+       {
+           "MACE": StackingFaultCurve.from_csv("Test_W_mace/stacking_fault_110.csv"),
+           "DFT": StackingFaultCurve.from_csv(reference_file("W", "stacking_fault", "110")),
+       },
+       "W_110.png",
+   )
+
 BasicProperties
 ---------------
 
-``BasicProperties`` is the main high-level workflow entry point. It can be
+``BasicProperties`` holds one calculator and an output directory. It can be
 initialized either from a registered model name or from an existing
-ASE-compatible calculator.
+ASE-compatible calculator. Its ``calculate_*`` methods wrap the functions in
+:mod:`atomdefectkit.bulk`, :mod:`atomdefectkit.point_defects`,
+:mod:`atomdefectkit.surfaces` and :mod:`atomdefectkit.phonons`, which can also be
+called directly and return result objects (:mod:`atomdefectkit.results`).
+``save_properties`` writes ``basic_properties.json`` and ``plot_summary`` plots it.
 
 Typical sequence
 ----------------
@@ -93,7 +179,10 @@ Stacking fault
 ^^^^^^^^^^^^^^
 
 Create from ``BasicProperties.create_stacking_fault_workflow()`` to reuse the
-same calculator and working directory conventions.
+same calculator and working directory conventions. ``calculate()`` returns a
+:class:`~atomdefectkit.stacking_fault.StackingFaultCurve` in J/m^2 (save it with
+``to_csv``, plot it with :func:`atomdefectkit.plotting.plot_stacking_fault`);
+``stacking_fault()`` returns the energies only.
 
 Traction separation
 ^^^^^^^^^^^^^^^^^^^
@@ -102,7 +191,8 @@ Create from ``BasicProperties.create_traction_separation_workflow()``.
 
 This workflow is intended for opening-mode slab separation calculations and
 plotting traction-separation curves for surfaces such as ``(100)`` and
-``(110)``.
+``(110)``. ``save_pure_separation()`` writes the ``separation,traction`` CSV and
+``plot_pure_separation()`` the model curve.
 
 Screw dislocation
 ^^^^^^^^^^^^^^^^^
@@ -129,7 +219,11 @@ NEB
 :class:`~atomdefectkit.neb.PeierlsBarrier` (formerly
 ``BCCScrewDislocPeierlsBarrier``, still available under that name) runs the
 screw-dislocation Peierls barrier NEB and writes optimizer progress to log
-files in the chosen working directory.
+files in the chosen working directory. ``compute_barrier()`` returns a
+:class:`~atomdefectkit.results.PeierlsBarrierResult` in meV per dislocation
+(``dislocation_count`` defaults to 2 for a dipole cell) and
+``core_trajectory()`` returns the core trajectory as a DataFrame;
+``plot_barrier()`` and ``plot_core_trajectory()`` also save CSV files and figures.
 
 Working directories and outputs
 -------------------------------

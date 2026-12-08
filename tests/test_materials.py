@@ -69,7 +69,6 @@ def test_packaged_bcc_metals_are_registered():
     tungsten = get_material("w")
     assert tungsten.prototype is BCC
     assert tungsten.initial_a0 == 3.185
-    assert tungsten.reference_id == "W"
     with pytest.raises(KeyError, match="Unknown material 'Unobtainium'"):
         get_material("Unobtainium")
 
@@ -218,7 +217,10 @@ def test_save_properties_keeps_legacy_keywords_and_rejects_typos(tmp_path):
         workflow.save_properties([1.0], [1.0], np.eye(6), [1.0], 2.5)
 
 
-def test_plot_comparison_tolerates_defects_missing_from_reference(tmp_path):
+def test_basic_properties_plot_tolerates_defects_missing_from_other_datasets(tmp_path):
+    from atomdefectkit.data import reference_file
+    from atomdefectkit.plotting import plot_basic_properties
+
     workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
     path = workflow.save_properties(
         np.linspace(26, 28, 5), -np.linspace(16, 17, 5), np.eye(6), [2.4, 2.3],
@@ -226,7 +228,8 @@ def test_plot_comparison_tolerates_defects_missing_from_reference(tmp_path):
         miller_indices_list=[(1, 0, 0), (2, 1, 0)],
     )
 
-    figure = workflow.plot_comparison(path, "dft_V.json")
+    figure = plot_basic_properties({"EMT": path, "DFT": reference_file("V", "basic_properties")},
+                                   tmp_path / "comparison.pdf")
 
     assert (tmp_path / "comparison.pdf").is_file() and figure.endswith("comparison.pdf")
 
@@ -239,17 +242,21 @@ def test_run_benchmark_works_for_a_new_prototype_without_code_changes(tmp_path, 
         workflow, "Cu", label="EMT", steps=["basic", "phonon", "stacking_fault", "traction_separation", "screw"]
     )
 
-    saved = json.loads((tmp_path / "Cu_basicProp.json").read_text())
-    assert results["a0"] == pytest.approx(3.59, abs=0.02)
+    saved = json.loads((tmp_path / "basic_properties.json").read_text())
+    a0 = results["basic"]["a0"]
+    assert a0 == pytest.approx(3.59, abs=0.02)
     # Four atoms in the conventional FCC cell: volumes are per atom, about a0^3/4.
-    assert min(saved["volumes"]) < results["a0"] ** 3 / 4 < max(saved["volumes"])
+    assert min(saved["volumes"]) < a0**3 / 4 < max(saved["volumes"])
     assert set(k for k in saved if k.endswith("_formation_energy")) == {
         "vacancy_formation_energy",
         "octahedral_formation_energy",
     }
     assert list(saved["surface_energies"]) == ["(1, 1, 1)"]
-    assert results["phonon_figure"].endswith("_phonon_dispersion.png")
+    assert (tmp_path / "phonon_bands.json").is_file()
+    assert (tmp_path / "figures" / "phonon_dispersion.png").is_file()
     # The prototype defines no slip systems, traction surfaces or screw geometry.
-    assert "stacking_fault" not in results and "traction_separation" not in results
-    assert results["screw_neb"] is None
-    assert copper.reference_id == "Cu"
+    for step in ("stacking_fault", "traction_separation", "screw"):
+        assert "skipped" in results[step]
+    summary = json.loads((tmp_path / "results.json").read_text())
+    assert summary["material"] == copper.id
+    assert summary["results"]["phonon"]["file"] == "phonon_bands.json"

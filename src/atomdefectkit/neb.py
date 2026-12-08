@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from ase import units
@@ -15,8 +13,9 @@ from ase.io import read
 from ase.mep import NEB
 from matscipy.elasticity import rotate_elastic_constants
 
-from atomdefectkit.data import reference_file
+from atomdefectkit import plotting
 from atomdefectkit.materials import BCC_SCREW, ScrewDislocationGeometry
+from atomdefectkit.results import PeierlsBarrierResult
 from atomdefectkit.units import EV_TO_MEV
 from atomdefectkit.utils.optimizers import build_optimizer, normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
@@ -35,14 +34,14 @@ class PeierlsBarrier(CalculatorWorkflow):
         initial_config: Relaxed initial dislocation cell.
         final_config: Relaxed final cell with the core one Peierls valley away.
         calculator: ASE-compatible calculator.
-        model_name: Model label used in plot legends and titles.
+        model_name: Model label stored on results and used in plot titles.
         n_images: Number of NEB images, endpoints included.
         optimizer: ASE optimizer label.
         working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
         geometry: Screw-dislocation geometry used for the core trajectory.
             Defaults to the BCC 1/2<111> screw.
-        reference: Material id whose packaged DFT barrier is plotted for
-            comparison. Defaults to the ``element`` passed to :meth:`plot_barrier`.
+        dislocation_count: Dislocations in the NEB cell; barrier energies are
+            divided by it. Defaults to 2, for a dipole cell.
     """
 
     def __init__(
@@ -55,7 +54,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         optimizer="FIRE",
         working_dir=".",
         geometry: ScrewDislocationGeometry | None = None,
-        reference: str | None = None,
+        dislocation_count: int = DISLOCATIONS_PER_DIPOLE,
         *,
         calc=None,
         Nreplica=None,
@@ -80,17 +79,15 @@ class PeierlsBarrier(CalculatorWorkflow):
         self.calculator = calculator
         self.optimizer = normalize_optimizer_name(optimizer)
         self.geometry = geometry or BCC_SCREW
-        self.reference = reference
+        if not isinstance(dislocation_count, (int, np.integer)) or dislocation_count < 1:
+            raise ValueError("dislocation_count must be a positive integer.")
+        self.dislocation_count = int(dislocation_count)
         self.init_working_dir(working_dir, "screw_disloc")
 
     @property
     def Nreplica(self):  # noqa: N802 - kept for backward compatibility
         """Deprecated alias of ``n_images``."""
         return self.n_images
-
-    def _reference_barrier_path(self, element: str | None = None) -> Path | None:
-        """Return the packaged DFT Peierls barrier for ``self.reference`` or ``element``, if any."""
-        return reference_file(self.reference or element, "peierls_barrier")
 
     def relax_initial_final(self, fmax=0.001, steps=10000):
         for label, config in [("initial", self.initial_config), ("final", self.final_config)]:
@@ -177,69 +174,81 @@ class PeierlsBarrier(CalculatorWorkflow):
         optimizer.run(fmax=fmax, steps=steps)
         return images
 
-    def plot_barrier(
-        self,
-        element,
-        trajectory="neb.traj",
-        write_poscar=True,
-        save_csv=True,
-        compare_vasp=True,
-        vasp_data_file=None,
-    ):
-        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
-        reaction_coords = np.linspace(0, 1, self.n_images)
-        energies = []
+    def _read_images(self, trajectory="neb.traj"):
+        """Return the last ``n_images`` images of the NEB trajectory."""
+        return read(f"{self.path(trajectory)}@-{self.n_images}:")
 
+    def compute_barrier(self, trajectory="neb.traj", write_poscar=False) -> PeierlsBarrierResult:
+        """Evaluate the final NEB images and return the barrier in meV per dislocation.
+
+        Args:
+            trajectory: NEB trajectory filename relative to ``working_dir``.
+            write_poscar: Write each image to ``neb_<i>.poscar``.
+
+        Returns:
+            PeierlsBarrierResult: Energies relative to the lowest image, divided
+            by ``dislocation_count``, labelled with ``model_name``.
+        """
+        images = self._read_images(trajectory)
+        energies = []
         for i, image in enumerate(images):
             image.calc = self.calculator
             energies.append(image.get_potential_energy())
             if write_poscar:
                 image.write(self.path(f"neb_{i}.poscar"))
-
-        energies = np.array(energies)
-        energies = EV_TO_MEV * (energies - min(energies)) / DISLOCATIONS_PER_DIPOLE
-
-        if save_csv:
-            df = pd.DataFrame({"Reaction_Coordinate": reaction_coords, "Energy_meV": energies})
-            csv_path = self.path("peierls_barrier_data.csv")
-            df.to_csv(csv_path, index=False)
-
-        fig, ax = plt.subplots(figsize=(4, 4))
-        ax.plot(reaction_coords, energies, "-o", label=self.model_name)
-        if compare_vasp:
-            reference_data_file = Path(vasp_data_file) if vasp_data_file else self._reference_barrier_path(element)
-            if reference_data_file is not None and reference_data_file.exists():
-                reference_data = np.loadtxt(reference_data_file)
-                reference_reaction_coords = reference_data[:, 1] / max(reference_data[:, 1])
-                reference_energies = reference_data[:, 2] * EV_TO_MEV / DISLOCATIONS_PER_DIPOLE
-                ax.plot(reference_reaction_coords, reference_energies, "-s", label="DFT")
-        ax.set_xlabel("Reaction coordinate")
-        ax.set_ylabel("Energy (meV)")
-        ax.set_title(
-            f"Peierls Barrier in {element} predicted by {self.model_name} + {self.optimizer}",
-            fontsize=12,
+        energies = np.asarray(energies, dtype=float)
+        return PeierlsBarrierResult(
+            np.linspace(0.0, 1.0, len(images)),
+            EV_TO_MEV * (energies - energies.min()) / self.dislocation_count,
+            label=self.model_name,
         )
-        ax.legend()
-        ax.grid(True)
-        fig.tight_layout()
-        fig.savefig(self.path("peierls_barrier.png"), dpi=300)
-        plt.close(fig)
-        return fig, ax
 
-    def plot_core_trajectory(
+    def plot_barrier(
+        self,
+        element=None,
+        trajectory="neb.traj",
+        write_poscar=True,
+        save_csv=True,
+        csv_name="peierls_barrier.csv",
+        figure_name="peierls_barrier.png",
+    ) -> PeierlsBarrierResult:
+        """Compute the barrier, save it as CSV and plot it.
+
+        To overlay other barriers, such as reference data, call
+        :func:`atomdefectkit.plotting.plot_peierls_barrier` with a mapping.
+
+        Args:
+            element: Material name used in the plot title.
+            trajectory: NEB trajectory filename relative to ``working_dir``.
+            write_poscar: Write each image to ``neb_<i>.poscar``.
+            save_csv: Save ``reaction_coordinate,energy_meV_per_dislocation`` to ``csv_name``.
+            csv_name: Output CSV filename inside ``working_dir``.
+            figure_name: Output figure filename inside ``working_dir``.
+
+        Returns:
+            PeierlsBarrierResult: The computed barrier.
+        """
+        result = self.compute_barrier(trajectory, write_poscar=write_poscar)
+        if save_csv:
+            result.to_csv(self.path(csv_name))
+        where = f" in {element}" if element else ""
+        plotting.plot_peierls_barrier(
+            result,
+            self.path(figure_name),
+            title=f"Peierls barrier{where} ({self.model_name} + {self.optimizer})",
+        )
+        return result
+
+    def core_trajectory(
         self,
         Cij,
         a0_eq,
         trajectory="neb.traj",
         slip_plane=None,
         slip_direction=None,
-        save_csv=True,
-        csv_name="dislocation_line_profile.csv",
-        figure_name="dislocation_line_profile.png",
-        stress_csv_name="dislocation_line_stress_profile.csv",
         use_stored_results=False,
     ):
-        """Plot the screw-core trajectory extracted from NEB image stresses.
+        """Extract the screw-core trajectory from NEB image stresses.
 
         Args:
             Cij: 6x6 elastic-constants array in Voigt notation.
@@ -249,18 +258,14 @@ class PeierlsBarrier(CalculatorWorkflow):
                 Defaults to ``self.geometry.slip_plane``.
             slip_direction: In-plane slip direction. Defaults to
                 ``self.geometry.glide_direction``.
-            save_csv: Whether to save the derived profile as a CSV file.
-            csv_name: Output CSV filename saved inside ``working_dir``.
-            figure_name: Output figure filename saved inside ``working_dir``.
-            stress_csv_name: Output CSV containing raw stress and delta values.
             use_stored_results: When True, prefer the stored ``SinglePointCalculator``
-                results carried by ``neb.traj`` images. By default this method
-                follows the original reference workflow and recomputes the stresses
-                with ``self.calculator``.
+                results carried by ``neb.traj`` images. By default the stresses
+                are recomputed with ``self.calculator``.
 
         Returns:
-            tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, pandas.DataFrame]:
-                Figure, axes, and tabulated trajectory data.
+            tuple[pandas.DataFrame, pandas.DataFrame]: The core trajectory
+            (``x_A``, ``y_A``, ``delta_x_A``, ``delta_y_A``; the trajectory angle
+            in ``attrs["angle_deg"]``) and the per-image stresses.
         """
         slip_plane = np.asarray(self.geometry.slip_plane if slip_plane is None else slip_plane, dtype=float)
         slip_direction = np.asarray(
@@ -275,7 +280,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         rotation = np.array([slip_direction, slip_plane, line_direction])
         C6 = rotate_elastic_constants(np.asarray(Cij, dtype=float), rotation) * units.GPa
 
-        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
+        images = self._read_images(trajectory)
         delta_x_list = []
         delta_y_list = []
         burgers_vector_magnitude = self.geometry.burgers_magnitude(a0_eq)
@@ -338,31 +343,38 @@ class PeierlsBarrier(CalculatorWorkflow):
         )
         profile.attrs["angle_deg"] = angle_deg
 
+        return profile, pd.DataFrame(raw_rows)
+
+    def plot_core_trajectory(
+        self,
+        Cij,
+        a0_eq,
+        trajectory="neb.traj",
+        slip_plane=None,
+        slip_direction=None,
+        save_csv=True,
+        csv_name="core_trajectory.csv",
+        figure_name="core_trajectory.png",
+        stress_csv_name="core_trajectory_stress.csv",
+        use_stored_results=False,
+    ):
+        """Compute the screw-core trajectory, save it as CSV and plot it.
+
+        Takes the arguments of :meth:`core_trajectory`, plus output names
+        relative to ``working_dir``.
+
+        Returns:
+            pandas.DataFrame: The core trajectory.
+        """
+        profile, stresses = self.core_trajectory(
+            Cij, a0_eq, trajectory=trajectory, slip_plane=slip_plane, slip_direction=slip_direction,
+            use_stored_results=use_stored_results,
+        )
         if save_csv:
             profile.to_csv(self.path(csv_name), index=False)
-            pd.DataFrame(raw_rows).to_csv(self.path(stress_csv_name), index=False)
-
-        fig, ax = plt.subplots(figsize=(5, 4))
-        ax.plot(x_values, y_values, "-o", label="Core trajectory")
-        ax.plot(
-            [initial_point[0], min_y_point[0]],
-            [initial_point[1], min_y_point[1]],
-            "r-",
-            linewidth=2,
-            label=f"Angle: {angle_deg:.2f}°",
-        )
-        ax.plot(initial_point[0], initial_point[1], "go", markersize=8, label="Initial point")
-        ax.plot(min_y_point[0], min_y_point[1], "ro", markersize=8, label="Lowest y")
-        ax.set_xlabel("Reaction coordinate x (Å)")
-        ax.set_ylabel("Core displacement y (Å)")
-        ax.set_title("Screw-core trajectory", fontsize=12)
-        ax.axis("equal")
-        ax.grid(True, alpha=0.3)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(self.path(figure_name), dpi=300)
-        plt.close(fig)
-        return fig, ax, profile
+            stresses.to_csv(self.path(stress_csv_name), index=False)
+        plotting.plot_core_trajectory(profile, self.path(figure_name))
+        return profile
 
 
 #: Backward-compatible name of :class:`PeierlsBarrier`.

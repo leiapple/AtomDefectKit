@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from pathlib import Path
 
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
@@ -12,13 +12,12 @@ from ase import Atom, Atoms
 from ase.io import write
 from matplotlib.colors import Normalize
 
-from atomdefectkit.data import reference_file
+from atomdefectkit import plotting
 from atomdefectkit.materials.base import as_integer_triplet
 from atomdefectkit.materials.bcc import BCC_SURFACE_H_SITES
 from atomdefectkit.units import EV_PER_A3_TO_GPA, GPA_A_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
-from atomdefectkit.utils.plotting import plot_xy_curves
 from atomdefectkit.utils.slabs import build_repeated_slab, build_surface_slab
 
 
@@ -90,7 +89,6 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         repeat=(3, 3, 16),
         working_dir=".",
         optimizer="FIRE",
-        reference: str | None = None,
         adsorbate: str = "H",
         adsorption_sites=None,
     ) -> None:
@@ -106,8 +104,6 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             working_dir: Directory where trajectories, logs, text files, and plots are saved.
             optimizer: Geometry optimizer label. Supported values are ``FIRE``,
                 ``BFGS``, ``LBFGS``, and ``SciPyFminCG``.
-            reference: Material id whose packaged DFT curve is plotted for
-                comparison. Defaults to the element of a single-element slab.
             adsorbate: Chemical symbol of the adsorbate used in coverage scans.
             adsorption_sites: Adsorption sites in one in-plane slab cell, as
                 ``(u, v, w, "top" | "bottom")`` fractional coordinates; ``w``
@@ -126,23 +122,8 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         self.optimizer = normalize_optimizer_name(optimizer)
         if self.surface_index is not None:
             self.surface_index = as_integer_triplet(self.surface_index, "surface_index")
-        self.reference = reference
         self.adsorbate = adsorbate
         self.adsorption_sites = tuple(BCC_SURFACE_H_SITES if adsorption_sites is None else adsorption_sites)
-
-    def _reference_curve_path(self) -> Path | None:
-        """Return the packaged DFT traction-separation curve for this surface, if any."""
-        if self.surface_index is None:
-            return None
-        candidates = [self.reference]
-        symbols = set(self.atoms.get_chemical_symbols())
-        if len(symbols) == 1:
-            candidates.append(symbols.pop())
-        for material in candidates:
-            path = reference_file(material, "traction_separation", self.surface_index)
-            if path is not None:
-                return path
-        return None
 
     def generate_tetra_sites(self, cell: np.ndarray, nx: int, ny: int, eps: float = 1e-3):
         """Tile ``self.adsorption_sites`` across the in-plane supercell.
@@ -658,44 +639,43 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         fig.savefig(self.path("theta_vs_sigma_max.png"), dpi=300)
         plt.close(fig)
 
-    def plot_pure_separation(self, results, save_name="pure_traction_separation.png"):
+    @staticmethod
+    def save_pure_separation(results, path) -> str:
+        """Write the midpoint traction curve as ``separation,traction`` CSV (Angstrom, GPa).
+
+        The columns match the packaged reference files.
+
+        Args:
+            results: Results dictionary returned by ``run_pure_separation``.
+            path: Output CSV path.
+
+        Returns:
+            str: The saved path.
+        """
+        data = np.column_stack([results["midpoint_separation"], results["traction"]])
+        np.savetxt(path, data, delimiter=",", header="separation,traction", comments="", fmt="%.10g")
+        return os.fspath(path)
+
+    def plot_pure_separation(self, results, save_name="pure_traction_separation.png", label=None) -> str:
         """Plot stress versus separation for a pure-metal traction-separation run.
+
+        To overlay other curves, such as reference data, call
+        :func:`atomdefectkit.plotting.plot_traction_separation` with a mapping.
 
         Args:
             results: Results dictionary returned by ``run_pure_separation``.
             save_name: Output figure name saved inside ``working_dir``.
+            label: Optional legend label.
 
         Returns:
-            tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]: Created figure and axes.
+            str: Path to the saved figure.
         """
-        x = results["midpoint_separation"]
-        y = results["traction"]
-
-        curves = [{"x": x, "y": y, "marker": "o", "label": "Calculated"}]
-        reference_path = self._reference_curve_path()
-        if reference_path is not None:
-            reference_data = np.genfromtxt(reference_path, delimiter=",", names=True)
-            curves.append(
-                {
-                    "x": reference_data["separation"],
-                    "y": reference_data["traction"],
-                    "marker": "s",
-                    "label": "DFT",
-                }
-            )
-
-        fig, ax = plot_xy_curves(
-            curves=curves,
-            xlabel="Separation distance (Å)",
-            ylabel="Normal stress (GPa)",
-            title="Traction-Separation Curve",
-            save_path=self.path(save_name),
-            figsize=(6, 4),
-            show_legend=len(curves) > 1,
+        curve = (np.asarray(results["midpoint_separation"]), np.asarray(results["traction"]))
+        return plotting.plot_traction_separation(
+            {label: curve} if label else curve, self.path(save_name)
         )
-        return fig, ax
 
-    def plot_h_separation(self, results, save_name="h_traction_separation.png"):
+    def plot_h_separation(self, results, save_name="h_traction_separation.png") -> str:
         """Plot stress versus separation for H-decorated traction-separation runs.
 
         Args:
@@ -703,24 +683,10 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             save_name: Output figure name saved inside ``working_dir``.
 
         Returns:
-            tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]: Created figure and axes.
+            str: Path to the saved figure.
         """
-        curves = [
-            {
-                "x": results["ts_data"][nH]["x"],
-                "y": results["mean_ts"][nH],
-                "marker": "o",
-                "label": f"nH={nH}",
-            }
+        curves = {
+            f"nH={nH}": (np.asarray(results["ts_data"][nH]["x"]), np.asarray(results["mean_ts"][nH]))
             for nH in results["nH_sorted"]
-        ]
-        fig, ax = plot_xy_curves(
-            curves=curves,
-            xlabel="Separation distance (Å)",
-            ylabel="Normal stress (GPa)",
-            title="Traction-Separation Curves",
-            save_path=self.path(save_name),
-            figsize=(7, 5),
-            show_legend=True,
-        )
-        return fig, ax
+        }
+        return plotting.plot_traction_separation(curves, self.path(save_name), title="Traction-Separation Curves")

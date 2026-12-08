@@ -17,13 +17,20 @@ Current migrated components:
 
 ```text
 src/atomdefectkit/
-  basic_properties.py     # EOS, elastic constants, point defects, surfaces, phonons
+  basic_properties.py     # BasicProperties: one calculator + output dir over the modules below
+  bulk.py                 # EOS fit, lattice constant, elastic constants
+  point_defects.py        # vacancy and interstitial formation energies
+  surfaces.py             # surface energies
+  phonons.py              # phonon band structure
+  results.py              # result objects returned by the calculations (to_dict/to_csv)
+  plotting.py             # model-only figures; each takes one dataset or {label: dataset}
   stacking_fault.py       # generalized stacking-fault curves
   traction_separation.py  # traction-separation curves, incl. H coverage
   screw.py                # screw-dislocation dipoles and DD maps
   neb.py                  # Peierls barrier NEB and core trajectory
   b2.py                   # ordered B2 (CsCl) compounds: gamma lines, Peierls barriers
-  benchmarks.py           # run_benchmark(): every workflow for one material
+  steps.py                # benchmark step registry: register_step()
+  benchmarks.py           # built-in steps and run_benchmark()
   materials/              # crystal prototypes (bcc, b2) and the material registry
   model_loader.py         # load_model(): build a calculator from a backend
   models/                 # one registered loader per MLIP backend
@@ -32,6 +39,7 @@ src/atomdefectkit/
   utils/                  # optimizers/relax, paths, plotting, slabs, progress
 scripts/
   run_benchmark.py        # command-line benchmark driver for any backend
+  compare_with_dft.py     # post-processing: overlay a benchmark run on DFT data
   slurm_run_model_test.sh # SLURM template
 ```
 
@@ -57,9 +65,49 @@ run_benchmark(BasicProperties(model_name="mace"), "Cr", steps=["basic", "stackin
 
 Add a new crystal structure by defining a `CrystalPrototype` (see
 `materials/bcc.py`); benchmark steps the prototype does not define are skipped.
-To compare against DFT, add `src/atomdefectkit/data/<material id>/` with the
-data files and a `manifest.json` that lists them (copy one of the existing
-folders). No workflow code needs to change.
+No workflow code needs to change.
+
+### Benchmark outputs and DFT comparison
+
+`run_benchmark` writes model results only. File names and columns match the
+packaged DFT data, so the comparison is a separate post-processing step:
+
+```text
+<working_dir>/
+  results.json                   summary of every step that ran
+  basic_properties.json          same schema as data/<material>/basic_properties.json
+  phonon_bands.json
+  stacking_fault_110.csv         reaction_coordinate,energy_J_per_m2
+  traction_separation_100.csv    separation,traction (A, GPa)
+  peierls_barrier.csv            reaction_coordinate,energy_meV_per_dislocation
+  core_trajectory.csv
+  figures/                       model-only figures
+  logs/ stacking_fault/ traction_separation/ screw_disloc/   logs and trajectories
+```
+
+```bash
+python scripts/compare_with_dft.py Test_W_mace                 # packaged DFT data for W
+python scripts/compare_with_dft.py Test_W_mace Test_W_grace    # overlay two models
+python scripts/compare_with_dft.py Test_W_mace --reference-dir my_dft/W
+```
+
+It writes overlay figures and `differences.csv` to `<run>/comparison/`. It is a
+short script built on `atomdefectkit.plotting`; copy and adapt it.
+
+Steps are registered functions, so a new property is one function:
+
+```python
+from atomdefectkit import BasicProperties, register_step, run_benchmark
+
+@register_step("volume_per_atom", requires=("basic",))
+def volume_per_atom(ctx):
+    atoms = ctx.results["basic"]["atoms"]
+    return {"value": atoms.get_volume() / len(atoms)}
+
+workflow = BasicProperties(model_name="mace", working_dir="Test_W_mace")
+run_benchmark(workflow, "W", steps=["volume_per_atom"],
+              step_options={"stacking_fault": {"num_steps": {"110": 30}}})
+```
 
 ### Model registration note
 
@@ -309,11 +357,12 @@ If you want to add a new backend, the easiest path is to follow the existing
 per-model modules in `src/atomdefectkit/models/` and keep the same
 registry-based pattern.
 
-The package bundles the DFT reference data used for comparison plots, one
-folder per material under `src/atomdefectkit/data/`, so installed workflows can
-generate comparison plots from any working directory. Each folder's
+The package bundles DFT reference data, one folder per material under
+`src/atomdefectkit/data/`, used by `scripts/compare_with_dft.py`. Each folder's
 `manifest.json` lists its files with their columns and units; look files up with
-`atomdefectkit.data.reference_file(material, kind, label)`.
+`atomdefectkit.data.reference_file(material, kind, label)`. To add reference
+data for a new material, add a folder with the data files and a manifest (copy
+one of the existing folders).
 
 ### Documentation
 

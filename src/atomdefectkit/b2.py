@@ -7,17 +7,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from ase import Atoms
 from ase.data import atomic_numbers
-from ase.io import read
 
+from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.materials import B2, Material, SlipSystem
 from atomdefectkit.neb import PeierlsBarrier
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, EV_PER_A3_TO_GPA, EV_TO_MEV
+from atomdefectkit.results import PeierlsBarrierResult
+from atomdefectkit.stacking_fault import StackingFaultCurve
+from atomdefectkit.units import EV_PER_A3_TO_GPA, J_TO_MJ
 
 #: Kept for backward compatibility; use ``atomdefectkit.units.EV_PER_A3_TO_GPA``.
 EV_PER_ANGSTROM3_TO_GPA = EV_PER_A3_TO_GPA
@@ -107,17 +108,14 @@ def estimate_sinusoidal_peierls_stress(
 
 
 class B2PeierlsBarrier(PeierlsBarrier):
-    """Endpoint-based NEB with an explicit dislocation multiplicity."""
+    """Endpoint-based NEB that requires an explicit dislocation multiplicity."""
 
     def __init__(self, *args, dislocation_count: int, **kwargs) -> None:
-        if not isinstance(dislocation_count, (int, np.integer)) or dislocation_count < 1:
-            raise ValueError("dislocation_count must be a positive integer.")
-        super().__init__(*args, **kwargs)
-        self.dislocation_count = int(dislocation_count)
+        super().__init__(*args, dislocation_count=dislocation_count, **kwargs)
 
     def barrier_profile(self, trajectory: str = "neb.traj") -> pd.DataFrame:
         """Return total and per-dislocation NEB energies without hidden scaling."""
-        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
+        images = self._read_images(trajectory)
         total_energies = []
         for image in images:
             image.calc = self.calculator
@@ -135,25 +133,10 @@ class B2PeierlsBarrier(PeierlsBarrier):
             }
         )
 
-    def plot_barrier(self, compound: str, trajectory: str = "neb.traj"):
-        """Save and plot the barrier per dislocation for a B2 endpoint cell."""
-        data = self.barrier_profile(trajectory)
-        data.to_csv(self.path("peierls_barrier_data.csv"), index=False)
-        fig, ax = plt.subplots(figsize=(4, 4))
-        ax.plot(
-            data["reaction_coordinate"],
-            EV_TO_MEV * data["relative_energy_per_dislocation_eV"],
-            "-o",
-            label=self.model_name,
-        )
-        ax.set_xlabel("Reaction coordinate")
-        ax.set_ylabel("Energy per dislocation (meV)")
-        ax.set_title(f"Peierls barrier in B2 {compound}")
-        ax.grid(True)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(self.path("peierls_barrier.png"), dpi=300)
-        return fig, ax, data
+    def plot_barrier(self, compound: str | None = None, trajectory: str = "neb.traj", **kwargs) -> PeierlsBarrierResult:
+        """Save and plot the barrier per dislocation; see :meth:`PeierlsBarrier.plot_barrier`."""
+        kwargs.setdefault("write_poscar", False)
+        return super().plot_barrier(f"B2 {compound}" if compound else None, trajectory=trajectory, **kwargs)
 
 
 class B2Workflow:
@@ -218,10 +201,8 @@ class B2Workflow:
         write_xyz: bool = True,
         initial_translation: Sequence[float] = (0.0, 0.0, 0.0),
     ) -> list[float]:
-        """Return an ordered-B2 gamma line in eV/Angstrom^2.
+        """Return an ordered-B2 gamma line in J/m^2, like every other stacking-fault curve.
 
-        The shared stacking-fault engine returns J/m^2. Convert at this API
-        boundary to retain the B2 result and combined-plot conventions.
         ``layers`` defaults to ``slip_system.layers``, or 24 if that is unset.
         """
         if layers is None:
@@ -252,7 +233,7 @@ class B2Workflow:
             info=label,
             working_dir=self.working_dir / "gamma_lines" / directory_label,
         )
-        energies_j_per_m2 = workflow.stacking_fault(
+        return workflow.stacking_fault(
             a=slip_system.direction,
             b=slip_system.transverse_direction,
             miller=slip_system.plane,
@@ -265,48 +246,46 @@ class B2Workflow:
             write_xyz=write_xyz,
             initial_shift=initial_shift,
         )
-        return (np.asarray(energies_j_per_m2) / EV_PER_A2_TO_J_PER_M2).tolist()
 
     def plot_gamma_lines(
         self,
         gamma_lines: Mapping[str, Sequence[float]],
         *,
         save_name: str = "b2_gamma_lines.png",
-    ):
-        """Save a combined comparison of normalized B2 gamma-line paths."""
+    ) -> str:
+        """Save the gamma lines to ``gamma_lines/b2_gamma_lines.csv`` and plot them.
+
+        Args:
+            gamma_lines: Energies in J/m^2 keyed by slip-system label, as
+                returned by :meth:`calculate_gamma_lines`.
+            save_name: Figure filename inside ``gamma_lines/``.
+
+        Returns:
+            str: Path to the saved figure. The CSV holds ``slip_system``,
+            ``reaction_coordinate`` and ``energy_mJ_per_m2`` columns.
+        """
         if not gamma_lines:
             raise ValueError("gamma_lines must contain at least one curve.")
 
+        curves = {}
         rows = []
-        fig, ax = plt.subplots(figsize=(5, 4))
         for label, values in gamma_lines.items():
             energies = np.asarray(values, dtype=float)
             if energies.ndim != 1 or len(energies) < 2 or not np.all(np.isfinite(energies)):
                 raise ValueError(f"Gamma line '{label}' must contain finite 1D data.")
             coordinates = np.linspace(0.0, 1.0, len(energies))
-            energies_mev = EV_TO_MEV * energies
-            ax.plot(coordinates, energies_mev, "-o", markersize=3, label=label)
+            curves[label] = StackingFaultCurve.from_arrays(coordinates, energies, label=label)
             rows.extend(
-                {
-                    "slip_system": label,
-                    "reaction_coordinate": coordinate,
-                    "energy_meV_per_A2": energy,
-                }
-                for coordinate, energy in zip(coordinates, energies_mev)
+                {"slip_system": label, "reaction_coordinate": coordinate, "energy_mJ_per_m2": energy * J_TO_MJ}
+                for coordinate, energy in zip(coordinates, energies)
             )
 
         output_dir = self.working_dir / "gamma_lines"
         output_dir.mkdir(parents=True, exist_ok=True)
-        data = pd.DataFrame(rows)
-        data.to_csv(output_dir / "b2_gamma_lines.csv", index=False)
-        ax.set_xlabel("Reaction coordinate")
-        ax.set_ylabel("Energy (meV/A$^2$)")
-        ax.set_title(f"B2 {self.crystal.formula} gamma lines")
-        ax.grid(True)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(output_dir / save_name, dpi=300)
-        return fig, ax, data
+        pd.DataFrame(rows).to_csv(output_dir / "b2_gamma_lines.csv", index=False)
+        return plotting.plot_stacking_fault(
+            curves, output_dir / save_name, title=f"B2 {self.crystal.formula} gamma lines"
+        )
 
     def calculate_gamma_lines(
         self,

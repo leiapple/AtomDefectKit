@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from ase import Atoms
 
-from atomdefectkit import StackingFaultWorkflow, TractionSeparationWorkflow
+from atomdefectkit import StackingFaultCurve, StackingFaultWorkflow, TractionSeparationWorkflow
 from atomdefectkit.data import (
     REFERENCE_KINDS,
     available_reference_materials,
@@ -14,7 +14,6 @@ from atomdefectkit.data import (
     reference_path,
 )
 from atomdefectkit.materials import available_materials, get_material
-from atomdefectkit.neb import PeierlsBarrier
 
 PACKAGED = ["Mo", "Nb", "Ta", "V", "W"]
 
@@ -69,42 +68,34 @@ def test_legacy_reference_path_maps_old_file_names():
         assert reference_path("peierls_barrier", "Ta_bcc_VASP.csv") == reference_file("Ta", "peierls_barrier")
 
 
-def test_stacking_fault_reference_curve_lookup_finds_repo_data(tmp_path):
-    atoms = Atoms("V", positions=[[0.0, 0.0, 0.0]], cell=[1.0, 1.0, 1.0], pbc=True)
-    workflow = StackingFaultWorkflow(atoms=atoms, calculator=None, formula="V", working_dir=tmp_path)
-
-    assert workflow._reference_curve_path((1, -1, 0)) == reference_file("V", "stacking_fault", "110")
-    assert workflow._reference_curve_path((1, 1, 2)) == reference_file("V", "stacking_fault", "112")
-
-
-def test_stacking_fault_reference_can_be_named_explicitly(tmp_path):
-    atoms = Atoms("Cu", positions=[[0.0, 0.0, 0.0]], cell=[1.0, 1.0, 1.0], pbc=True)
-    workflow = StackingFaultWorkflow(atoms, None, formula="Cu", reference="W", working_dir=tmp_path)
-
-    assert workflow._reference_curve_path((1, -1, 0)) == reference_file("W", "stacking_fault", "110")
-
-
-def test_packaged_112_curves_are_stored_in_workflow_order(tmp_path):
+def test_packaged_112_curves_are_stored_in_workflow_order():
     # The {112} curves used to be reversed at plot time; they are now stored
     # reversed, so the first point is the old last point and no reordering happens.
-    curve = np.loadtxt(reference_file("V", "stacking_fault", "112"), delimiter=",")
-    assert curve[0, 1] == pytest.approx(0.0033244680851066966)
-
-    x_values, y_values = StackingFaultWorkflow._format_reference_curve(curve, (1, 1, 2))
-    assert np.allclose(x_values, curve[:, 0])
-    assert np.allclose(y_values, curve[:, 1] * 1000.0)
+    curve = StackingFaultCurve.from_csv(reference_file("V", "stacking_fault", "112"))
+    assert curve.energies[0] == pytest.approx(0.0033244680851066966)
 
 
-def test_peierls_reference_curve_lookup_finds_repo_data(tmp_path):
+def test_stacking_fault_curve_csv_round_trip_uses_reference_columns(tmp_path):
+    curve = StackingFaultCurve.from_arrays([0.0, 0.5, 1.0], [0.0, 1.2, 0.1], label="Model")
+
+    path = curve.to_csv(tmp_path / "stacking_fault_110.csv")
+    loaded = StackingFaultCurve.from_csv(path, label="Model")
+
+    assert (tmp_path / "stacking_fault_110.csv").read_text().splitlines()[0] == "reaction_coordinate,energy_J_per_m2"
+    assert np.allclose(loaded.displacements, curve.displacements)
+    assert np.allclose(loaded.energies, curve.energies)
+    assert loaded.label == "Model"
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        lambda atoms, tmp: StackingFaultWorkflow(atoms, None, working_dir=tmp),
+        lambda atoms, tmp: TractionSeparationWorkflow(atoms, None, surface_index=(1, 0, 0), working_dir=tmp),
+    ],
+)
+def test_workflows_no_longer_look_up_reference_data(workflow, tmp_path):
     atoms = Atoms("V", positions=[[0.0, 0.0, 0.0]], cell=[1.0, 1.0, 1.0], pbc=True)
-    workflow = PeierlsBarrier(initial_config=atoms.copy(), final_config=atoms.copy(), working_dir=tmp_path)
-
-    assert workflow._reference_barrier_path("V") == reference_file("V", "peierls_barrier")
-    assert workflow._reference_barrier_path("Cu") is None
-
-
-def test_traction_separation_reference_curve_lookup_finds_repo_data(tmp_path):
-    atoms = Atoms("V2", positions=[[0.0, 0.0, 0.0], [0.5, 0.5, 0.5]], cell=[1.0, 1.0, 1.0], pbc=True)
-    workflow = TractionSeparationWorkflow(atoms=atoms, calculator=None, surface_index=(1, 0, 0), working_dir=tmp_path)
-
-    assert workflow._reference_curve_path() == reference_file("V", "traction_separation", "100")
+    instance = workflow(atoms, tmp_path)
+    assert not hasattr(instance, "_reference_curve_path")
+    assert not hasattr(instance, "reference")

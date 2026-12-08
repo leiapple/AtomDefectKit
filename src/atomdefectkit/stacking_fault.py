@@ -4,42 +4,77 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 from ase.build.tools import cut, rotate
 from ase.constraints import FixedLine, FixedPlane
 from ase.io import write
 
-from atomdefectkit.data import reference_file
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, J_TO_MJ
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
-from atomdefectkit.utils.plotting import plot_xy_curves
+
+#: CSV header shared with the packaged reference curves (energies in J/m^2).
+CSV_HEADER = "reaction_coordinate,energy_J_per_m2"
+
+
+def _header_rows(path) -> int:
+    """Return 1 if the first line of ``path`` is a text header, else 0."""
+    with open(path, encoding="utf-8") as file:
+        first = file.readline().split(",")[0].strip()
+    try:
+        float(first)
+    except ValueError:
+        return 1
+    return 0
 
 
 @dataclass
 class StackingFaultCurve:
-    """Container and helpers for generalized stacking-fault calculations."""
+    """Generalized stacking-fault curve.
+
+    ``energies`` returned by :class:`~atomdefectkit.stacking_fault.StackingFaultWorkflow` are in J/m^2 relative
+    to the unfaulted slab, with ``area=None``. When ``area`` is given,
+    :meth:`normalized_energies` divides by it, for curves stored as total energies.
+    """
 
     displacements: np.ndarray
     energies: np.ndarray
     area: float | None = None
+    label: str | None = None
 
     @classmethod
-    def from_arrays(cls, displacements, energies, area=None):
+    def from_arrays(cls, displacements, energies, area=None, label=None):
         """Build a ``StackingFaultCurve`` from array-like inputs.
 
         Args:
             displacements: Reaction-coordinate values for the stacking-fault path.
             energies: Energy values associated with ``displacements``.
             area: Optional interfacial area used for normalization.
+            label: Optional label, e.g. the model name.
 
         Returns:
             StackingFaultCurve: Curve object with NumPy-backed arrays.
         """
-        return cls(np.asarray(displacements, dtype=float), np.asarray(energies, dtype=float), area=area)
+        return cls(
+            np.asarray(displacements, dtype=float), np.asarray(energies, dtype=float), area=area, label=label
+        )
+
+    def to_csv(self, path) -> str:
+        """Write ``reaction_coordinate,energy_J_per_m2`` columns, the packaged reference format."""
+        energies = self.energies / self.area if self.area else self.energies
+        data = np.column_stack([self.displacements, energies])
+        np.savetxt(path, data, delimiter=",", header=CSV_HEADER, comments="", fmt="%.10g")
+        return os.fspath(path)
+
+    @classmethod
+    def from_csv(cls, path, label=None) -> StackingFaultCurve:
+        """Read a two-column CSV (reaction coordinate, energy in J/m^2), with or without a header.
+
+        Reads files written by :meth:`to_csv` and the packaged reference curves.
+        """
+        data = np.loadtxt(path, delimiter=",", skiprows=_header_rows(path))
+        return cls.from_arrays(data[:, 0], data[:, 1], label=label)
 
     def normalized_energies(self):
         """Shift energies so the minimum value is zero, optionally normalizing by area.
@@ -73,7 +108,7 @@ class StackingFaultCurve:
 
 
 class StackingFaultWorkflow(CalculatorWorkflow):
-    """Build, relax, and plot generalized stacking-fault energy curves."""
+    """Build and relax generalized stacking-fault slabs and return their energy curves."""
 
     def __init__(
         self,
@@ -83,7 +118,6 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         info: str = "Calculated",
         optimizer: str = "FIRE",
         working_dir: str = ".",
-        reference: str | None = None,
     ) -> None:
         """Initialize the stacking-fault workflow.
 
@@ -91,45 +125,20 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             atoms: Reference bulk or slab structure used to build the faulted slab.
             calculator: ASE-compatible calculator used for energies and relaxations.
             formula: Optional chemical formula label used in output filenames.
-            info: Short label written into summary files and plot legends.
+            info: Label stored on the returned :class:`StackingFaultCurve`.
             optimizer: Geometry optimizer to use. Supported values are ``FIRE``,
                 ``BFGS``, and ``LBFGS``.
-            working_dir: Directory where logs, plots, and text outputs are saved.
-            reference: Material id whose packaged DFT curves are plotted for
-                comparison. Defaults to ``formula`` or the single element symbol.
+            working_dir: Directory where relaxation logs and XYZ trajectories are saved.
 
         Raises:
             ValueError: If ``optimizer`` is not one of the supported names.
         """
-        self.reference = reference
         self.atoms = atoms.copy()
         self.calculator = calculator
         self.formula = formula or self.atoms.get_chemical_formula()
         self.info = info
         self.optimizer = normalize_optimizer_name(optimizer)
         self.init_working_dir(working_dir)
-
-    def _reference_curve_path(self, miller) -> Path | None:
-        """Return the packaged DFT stacking-fault curve for ``miller``, if any."""
-        candidates = [self.reference, self.formula]
-        symbols = set(self.atoms.get_chemical_symbols())
-        if len(symbols) == 1:
-            candidates.append(symbols.pop())
-        for material in candidates:
-            path = reference_file(material, "stacking_fault", miller)
-            if path is not None:
-                return path
-        return None
-
-    @staticmethod
-    def _format_reference_curve(reference_curve: np.ndarray, miller=None) -> tuple[np.ndarray, np.ndarray]:
-        """Return reference x values and energies in mJ/m^2.
-
-        Packaged curves are stored in J/m^2 and in the sliding direction used
-        by this workflow, so no per-plane reordering is needed. ``miller`` is
-        accepted for backward compatibility and ignored.
-        """
-        return reference_curve[:, 0], reference_curve[:, 1] * J_TO_MJ
 
     def _relax(self, atoms, fmax=0.01, steps=1000, logfile="stacking_fault_relax.log"):
         """Relax a structure with the workflow calculator and optimizer.
@@ -191,13 +200,11 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             )
         )
 
-
     def _prepare_slab(self, slab):
         """Apply workflow-specific changes before relaxing the reference slab."""
         return slab
 
-
-    def stacking_fault(
+    def calculate(
         self,
         a,
         b,
@@ -210,7 +217,7 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         write_xyz=True,
         fix_normal=False,
         initial_shift=(0.0, 0.0, 0.0),
-    ) -> list[float]:
+    ) -> StackingFaultCurve:
         """Calculate a generalized stacking-fault energy curve.
 
         Parameters
@@ -241,9 +248,11 @@ class StackingFaultWorkflow(CalculatorWorkflow):
 
         Returns
         -------
-        list[float]
-            Stacking-fault energies in J/m^2 relative to the unshifted slab.
-            Text and plot outputs are written in mJ/m^2.
+        StackingFaultCurve
+            Energies in J/m^2 relative to the unshifted slab against the
+            normalized reaction coordinate, labelled with ``info``. Save it with
+            :meth:`StackingFaultCurve.to_csv` and plot it with
+            :func:`atomdefectkit.plotting.plot_stacking_fault`.
         """
         slab = cut(
             self.atoms.copy(),
@@ -311,44 +320,12 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         energies -= energies[0] if reference_energy is None else reference_energy
         coords = np.linspace(0, 1, len(energies))
 
-        out_path = self.path(f"{self.formula}_{miller_str}_stacking_fault.out")
-        fig_path = self.path(f"{self.formula}_{miller_str}_stacking_fault.png")
-        summary_path = self.path(f"{self.formula}_stacking_fault_summary.txt")
+        return StackingFaultCurve.from_arrays(coords, energies, label=self.info)
 
-        with open(out_path, "w", encoding="utf-8") as file:
-            file.write("Reaction_Coordinate   Energy(mJ/m^2)\n")
-            for coord, energy in zip(coords, energies):
-                file.write(f"{coord:.4f}   {energy * J_TO_MJ:.4f}\n")
+    def stacking_fault(self, *args, **kwargs) -> list[float]:
+        """Calculate a stacking-fault curve and return its energies in J/m^2.
 
-        with open(summary_path, "a", encoding="utf-8") as file:
-            print(
-                f"{self.info:<12}{miller} Stacking_Fault: {max(energies) * J_TO_MJ:.4f} mJ/m^2",
-                file=file,
-            )
-
-        curves = [{"x": coords, "y": energies * J_TO_MJ, "marker": "o", "label": self.info}]
-        reference_path = self._reference_curve_path(miller)
-        if reference_path is not None:
-            reference_curve = np.loadtxt(reference_path, delimiter=",")
-            reference_x, reference_y = self._format_reference_curve(reference_curve, miller)
-            curves.append(
-                {
-                    "x": reference_x,
-                    "y": reference_y,
-                    "marker": "s",
-                    "label": "DFT",
-                }
-            )
-
-        fig, _ = plot_xy_curves(
-            curves=curves,
-            xlabel="Reaction Coordinate",
-            ylabel="Energy (mJ/m²)",
-            title="Stacking-Fault Curve",
-            save_path=fig_path,
-            figsize=(5, 4),
-            show_legend=True,
-        )
-        plt.close(fig)
-
-        return energies.tolist()
+        Takes the same arguments as :meth:`calculate`, which also returns the
+        reaction coordinate.
+        """
+        return self.calculate(*args, **kwargs).energies.tolist()
