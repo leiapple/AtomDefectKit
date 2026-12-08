@@ -20,18 +20,46 @@ src/atomdefectkit/
   basic_properties.py     # EOS, elastic constants, point defects, surfaces, phonons
   stacking_fault.py       # generalized stacking-fault curves
   traction_separation.py  # traction-separation curves, incl. H coverage
-  screw.py                # BCC screw-dislocation dipoles and DD maps
+  screw.py                # screw-dislocation dipoles and DD maps
   neb.py                  # Peierls barrier NEB and core trajectory
-  benchmarks.py           # run_bcc_benchmark(): every workflow for one element
+  b2.py                   # ordered B2 (CsCl) compounds: gamma lines, Peierls barriers
+  benchmarks.py           # run_benchmark(): every workflow for one material
+  materials/              # crystal prototypes (bcc, b2) and the material registry
   model_loader.py         # load_model(): build a calculator from a backend
   models/                 # one registered loader per MLIP backend
-  data/                   # packaged DFT reference data + reference_path()
+  data/<material>/        # packaged DFT reference data + manifest.json; reference_file()
   units.py                # named unit conversions
   utils/                  # optimizers/relax, paths, plotting, slabs, progress
 scripts/
   run_benchmark.py        # command-line benchmark driver for any backend
   slurm_run_model_test.sh # SLURM template
 ```
+
+### Materials and crystal structures
+
+Workflows do not hard-code the crystal structure. Everything structure-specific
+(how to build the cell, interstitial sites, surfaces, slip systems, phonon path,
+screw-dislocation geometry) lives in a `CrystalPrototype` in
+`src/atomdefectkit/materials/`, and a `Material` combines a prototype with its
+species and a starting lattice constant. V, Nb, Ta, Mo and W are registered BCC
+materials; `B2` is a second prototype for ordered AB compounds.
+
+Add a material in an existing structure with one call:
+
+```python
+from atomdefectkit import BasicProperties, Material, register_material
+from atomdefectkit.benchmarks import run_benchmark
+from atomdefectkit.materials import BCC
+
+register_material(Material("Cr", ("Cr",), BCC, initial_a0=2.88))
+run_benchmark(BasicProperties(model_name="mace"), "Cr", steps=["basic", "stacking_fault"])
+```
+
+Add a new crystal structure by defining a `CrystalPrototype` (see
+`materials/bcc.py`); benchmark steps the prototype does not define are skipped.
+To compare against DFT, add `src/atomdefectkit/data/<material id>/` with the
+data files and a `manifest.json` that lists them (copy one of the existing
+folders). No workflow code needs to change.
 
 ### Model registration note
 
@@ -229,8 +257,9 @@ Set `PROJECT_DIR=/path/to/AtomDefectKit` in `--export` if you submit the job
 from outside the repository.
 
 All backends share one driver, `scripts/run_benchmark.py`, which calls
-`atomdefectkit.benchmarks.run_bcc_benchmark`. Pass a comma-separated
-`--element` list to loop over several elements, `--steps` to run a subset of
+`atomdefectkit.benchmarks.run_benchmark`. Pass a comma-separated
+`--element` (or `--material`) list to loop over several registered materials,
+`--steps` to run a subset of
 `basic,phonon,stacking_fault,traction_separation,screw`, and `--model-params`
 to override the per-model preset:
 
@@ -280,10 +309,11 @@ If you want to add a new backend, the easiest path is to follow the existing
 per-model modules in `src/atomdefectkit/models/` and keep the same
 registry-based pattern.
 
-The package now bundles the reference DFT JSON files used by
-`BasicProperties.plot_comparison()`, so installed workflows can generate
-comparison plots even when they are launched from a different working directory
-or from outside the source tree.
+The package bundles the DFT reference data used for comparison plots, one
+folder per material under `src/atomdefectkit/data/`, so installed workflows can
+generate comparison plots from any working directory. Each folder's
+`manifest.json` lists its files with their columns and units; look files up with
+`atomdefectkit.data.reference_file(material, kind, label)`.
 
 ### Documentation
 

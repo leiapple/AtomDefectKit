@@ -1,6 +1,44 @@
 Workflows
 =========
 
+Materials and crystal prototypes
+--------------------------------
+
+The workflows take their structure-specific inputs from
+:mod:`atomdefectkit.materials` instead of hard-coding BCC geometry:
+
+* a :class:`~atomdefectkit.materials.CrystalPrototype` describes one crystal
+  structure: the conventional-cell builder, interstitial sites, point-defect
+  supercell, surfaces, phonon band path, stacking-fault slip systems,
+  traction-separation surfaces and screw-dislocation geometry;
+* a :class:`~atomdefectkit.materials.Material` combines a prototype with
+  chemical species, a starting lattice constant and the id of its packaged
+  reference data.
+
+``BCC`` and ``B2`` prototypes ship with the package, and V, Nb, Ta, Mo and W are
+registered BCC materials. :func:`atomdefectkit.benchmarks.run_benchmark` runs
+every step the material's prototype defines and skips the rest:
+
+.. code-block:: python
+
+   from atomdefectkit import BasicProperties, Material, register_material
+   from atomdefectkit.benchmarks import run_benchmark
+   from atomdefectkit.materials import BCC
+
+   register_material(Material("Cr", ("Cr",), BCC, initial_a0=2.88))
+   workflow = BasicProperties(model_name="mace", working_dir="Test_Cr_mace")
+   run_benchmark(workflow, "Cr", label="MACE", steps=["basic", "stacking_fault"])
+
+Reference data
+^^^^^^^^^^^^^^
+
+DFT reference data live in ``atomdefectkit/data/<material id>/``. Each folder
+has a ``manifest.json`` that maps data keys such as ``basic_properties``,
+``stacking_fault_110`` or ``peierls_barrier`` to files and documents their
+columns and units. Look files up with
+:func:`atomdefectkit.data.reference_file`; adding data for a new material only
+needs a new folder.
+
 BasicProperties
 ---------------
 
@@ -69,7 +107,10 @@ plotting traction-separation curves for surfaces such as ``(100)`` and
 Screw dislocation
 ^^^^^^^^^^^^^^^^^
 
-Create from ``BasicProperties.create_screw_dislocation_workflow()``.
+Create from ``BasicProperties.create_screw_dislocation_workflow()``, which
+accepts a :class:`~atomdefectkit.materials.Material` or an element symbol. The
+Burgers vector, slip plane, core shift and Peierls-valley spacing come from the
+prototype's ``screw`` geometry (``BCC_SCREW`` for the 1/2<111>{110} screw).
 
 The screw-dislocation workflow expects a physically reasonable cubic elastic
 tensor. The package now checks the cubic stability conditions before building
@@ -85,8 +126,10 @@ scripts skip the screw-dislocation section instead of crashing the entire run.
 NEB
 ^^^
 
-The NEB helpers are used for the screw-dislocation Peierls barrier workflow and
-write optimizer progress to log files in the chosen working directory.
+:class:`~atomdefectkit.neb.PeierlsBarrier` (formerly
+``BCCScrewDislocPeierlsBarrier``, still available under that name) runs the
+screw-dislocation Peierls barrier NEB and writes optimizer progress to log
+files in the chosen working directory.
 
 Working directories and outputs
 -------------------------------

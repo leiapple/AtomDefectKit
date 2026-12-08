@@ -11,6 +11,22 @@ Top-level package
    :members:
    :undoc-members:
 
+Materials
+---------
+
+.. automodule:: atomdefectkit.materials
+
+.. autofunction:: atomdefectkit.materials.resolve_material
+
+.. automodule:: atomdefectkit.materials.base
+   :members:
+
+.. automodule:: atomdefectkit.materials.bcc
+   :members:
+
+.. automodule:: atomdefectkit.materials.b2
+   :members:
+
 Core workflows
 --------------
 

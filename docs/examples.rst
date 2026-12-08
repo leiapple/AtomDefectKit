@@ -4,9 +4,10 @@ Examples and scripts
 Benchmark driver
 ----------------
 
-``scripts/run_benchmark.py`` runs the full BCC defect benchmark for any
-registered model backend. It calls ``atomdefectkit.benchmarks.run_bcc_benchmark``,
-which performs:
+``scripts/run_benchmark.py`` runs the full defect benchmark for any
+registered model backend and registered material. It calls
+``atomdefectkit.benchmarks.run_benchmark``, which performs the steps below
+that the material's crystal prototype defines:
 
 * lattice-constant relaxation and EOS fitting
 * elastic constants
@@ -19,8 +20,10 @@ which performs:
 
 Each backend has a parameter preset (``MODEL_PRESETS`` in the script). Use
 ``--model-params`` to override it, ``--steps`` to run a subset, and a
-comma-separated ``--element`` list to loop over the project BCC set
-(``V``, ``Nb``, ``Ta``, ``Mo``, ``W``).
+comma-separated ``--element`` (or ``--material``) list to loop over
+registered materials, such as the project BCC set (``V``, ``Nb``, ``Ta``,
+``Mo``, ``W``). An unregistered element symbol is run as a BCC metal and needs
+``--initial-a0``.
 
 Running from a repository checkout
 ----------------------------------
