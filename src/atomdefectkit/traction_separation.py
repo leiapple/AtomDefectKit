@@ -12,7 +12,9 @@ from ase import Atom, Atoms
 from ase.io import write
 from matplotlib.colors import Normalize
 
-from atomdefectkit.data import miller_label, reference_path
+from atomdefectkit.data import reference_file
+from atomdefectkit.materials.base import as_integer_triplet
+from atomdefectkit.materials.bcc import BCC_SURFACE_H_SITES
 from atomdefectkit.units import EV_PER_A3_TO_GPA, GPA_A_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
@@ -78,7 +80,7 @@ class TractionSeparationCurve:
 
 
 class TractionSeparationWorkflow(CalculatorWorkflow):
-    """Build and analyze traction-separation curves for pure and H-decorated slabs."""
+    """Build and analyze traction-separation curves for pure and adsorbate-decorated slabs."""
 
     def __init__(
         self,
@@ -88,22 +90,33 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         repeat=(3, 3, 16),
         working_dir=".",
         optimizer="FIRE",
+        reference: str | None = None,
+        adsorbate: str = "H",
+        adsorption_sites=None,
     ) -> None:
         """Initialize the traction-separation workflow.
 
         Args:
             atoms: Reference bulk or slab structure.
             calculator: ASE-compatible calculator used for all energy evaluations.
-            surface_index: Optional surface Miller index, e.g. ``(1, 0, 0)``,
-                ``(1, 1, 0)``, or ``(1, 1, 1)``. When omitted, the input
-                ``atoms`` are assumed to already define the desired slab orientation.
+            surface_index: Optional surface Miller index, e.g. ``(1, 0, 0)``.
+                When omitted, the input ``atoms`` are assumed to already
+                define the desired slab orientation.
             repeat: Supercell repetition counts along the three slab directions.
             working_dir: Directory where trajectories, logs, text files, and plots are saved.
             optimizer: Geometry optimizer label. Supported values are ``FIRE``,
                 ``BFGS``, ``LBFGS``, and ``SciPyFminCG``.
+            reference: Material id whose packaged DFT curve is plotted for
+                comparison. Defaults to the element of a single-element slab.
+            adsorbate: Chemical symbol of the adsorbate used in coverage scans.
+            adsorption_sites: Adsorption sites in one in-plane slab cell, as
+                ``(u, v, w, "top" | "bottom")`` fractional coordinates; ``w``
+                is shifted by ``+eps`` for top and ``-eps`` for bottom sites.
+                Defaults to the BCC tetrahedral H sites.
 
         Raises:
-            ValueError: If an optimizer is not one of the supported names.
+            ValueError: If an optimizer is not one of the supported names or
+                ``surface_index`` is not a non-zero integer triplet.
         """
         self.atoms = atoms
         self.calculator = calculator
@@ -112,37 +125,39 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         self.init_working_dir(working_dir)
         self.optimizer = normalize_optimizer_name(optimizer)
         if self.surface_index is not None:
-            allowed_surfaces = {(1, 0, 0), (1, 1, 0), (1, 1, 1)}
-            self.surface_index = tuple(self.surface_index)
-            if self.surface_index not in allowed_surfaces:
-                raise ValueError(
-                    "surface_index must be one of (1, 0, 0), (1, 1, 0), or (1, 1, 1)."
-                )
+            self.surface_index = as_integer_triplet(self.surface_index, "surface_index")
+        self.reference = reference
+        self.adsorbate = adsorbate
+        self.adsorption_sites = tuple(BCC_SURFACE_H_SITES if adsorption_sites is None else adsorption_sites)
 
     def _reference_curve_path(self) -> Path | None:
         """Return the packaged DFT traction-separation curve for this surface, if any."""
         if self.surface_index is None:
             return None
-        element = self.atoms[0].symbol
-        return reference_path("traction_separation", f"ts_{element}_{miller_label(self.surface_index)}.csv")
+        candidates = [self.reference]
+        symbols = set(self.atoms.get_chemical_symbols())
+        if len(symbols) == 1:
+            candidates.append(symbols.pop())
+        for material in candidates:
+            path = reference_file(material, "traction_separation", self.surface_index)
+            if path is not None:
+                return path
+        return None
 
     def generate_tetra_sites(self, cell: np.ndarray, nx: int, ny: int, eps: float = 1e-3):
-        """Tile the reference tetrahedral H sites across the in-plane supercell.
+        """Tile ``self.adsorption_sites`` across the in-plane supercell.
 
         Args:
             cell: Simulation cell used for the slab.
             nx: Number of repeats along the first in-plane direction.
             ny: Number of repeats along the second in-plane direction.
-            eps: Small z offset passed to ``base_tetra_sites_frac``.
+            eps: Small z offset that places sites just above or below the centre plane.
 
         Returns:
             list[dict]: Site records containing positions, layer labels, and tile indices.
         """
         base_sites = [
-            (0.37, 0.5, 0.5 + eps, "top"),
-            (0.37, 0.0, 0.5 + eps, "top"),
-            (0.37, 0.5, 0.5 - eps, "bottom"),
-            (0.87, 0.0, 0.5 - eps, "bottom"),
+            (u, v, w + (eps if layer == "top" else -eps), layer) for u, v, w, layer in self.adsorption_sites
         ]
         sites = []
         for ix in range(nx):
@@ -162,7 +177,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
                     )
         return sites
 
-    def build_bcc_slab(self):
+    def build_slab(self):
         """Build the slab used for traction-separation scans.
 
         Returns:
@@ -180,6 +195,10 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
                 center_axis=2,
             )
         return slab
+
+    def build_bcc_slab(self):
+        """Deprecated alias of :meth:`build_slab`."""
+        return self.build_slab()
 
     @staticmethod
     def make_gap_from_base(slab, vac):
@@ -237,12 +256,13 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         return sepas, tracs
 
     @staticmethod
-    def count_surface_H(atoms, z_tol=1.6):
-        """Count H atoms associated with the top and bottom free surfaces.
+    def count_surface_H(atoms, z_tol=1.6, adsorbate="H"):
+        """Count adsorbate atoms associated with the top and bottom free surfaces.
 
         Args:
-            atoms: Structure containing host and hydrogen atoms.
-            z_tol: Distance cutoff used to assign H atoms to a surface.
+            atoms: Structure containing host and adsorbate atoms.
+            z_tol: Distance cutoff used to assign adsorbate atoms to a surface.
+            adsorbate: Chemical symbol of the adsorbate.
 
         Returns:
             tuple[int, int]: Number of H atoms on the top and bottom surfaces.
@@ -252,7 +272,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         symbols = atoms.get_chemical_symbols()
         zmid = atoms.get_cell()[2, 2] / 2.0
 
-        host_idx = [i for i, symbol in enumerate(symbols) if symbol != "H"]
+        host_idx = [i for i, symbol in enumerate(symbols) if symbol != adsorbate]
         z_host = z[host_idx]
         bottom_surface_z = z_host[z_host < zmid].max()
         top_surface_z = z_host[z_host > zmid].min()
@@ -260,7 +280,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         nH_bottom = 0
         nH_top = 0
         for i, symbol in enumerate(symbols):
-            if symbol != "H":
+            if symbol != adsorbate:
                 continue
             dz_bottom = z[i] - bottom_surface_z
             dz_top = top_surface_z - z[i]
@@ -336,7 +356,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         chosen_top = top_sites[:k_each]
         chosen_bot = bot_sites[:k_each]
         for site in chosen_top + chosen_bot:
-            struct.append(Atom("H", position=site["pos"]))
+            struct.append(Atom(self.adsorbate, position=site["pos"]))
         return struct
 
     def _scan_separation_curve(self, base, label, vacuum_values, write_xyz=True):
@@ -402,7 +422,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             dict: Separation distances, energies, areas, midpoint tractions,
             and derived cohesive metrics for the pure slab.
         """
-        slab = self.build_bcc_slab()
+        slab = self.build_slab()
         base = self.relax_base_structure(
             slab,
             nH=0,
@@ -455,7 +475,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             dict: Raw TS curves, averaged metrics, effective coverage values,
             and output file paths for the completed scan.
         """
-        slab = self.build_bcc_slab()
+        slab = self.build_slab()
         nx, ny, _ = self.repeat
         all_sites = self.generate_tetra_sites(slab.get_cell(), nx=nx, ny=ny, eps=eps)
         top_sites = [site for site in all_sites if site["layer"] == "top"]
@@ -481,7 +501,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             )
             for vac in seps_arr:
                 manifest.append(f"{nH}\t{vac:.6f}\n")
-            nH_top, nH_bottom = self.count_surface_H(base, z_tol=z_tol)
+            nH_top, nH_bottom = self.count_surface_H(base, z_tol=z_tol, adsorbate=self.adsorbate)
             effective_cov[nH] = nH_top + nH_bottom
             mid_seps, tracs = self._compute_traction_curve(seps_arr, eners_arr, areas_arr)
             mid_seps = np.insert(mid_seps, 0, 0.0)

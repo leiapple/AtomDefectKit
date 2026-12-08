@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 from ase.io import read
 
-from atomdefectkit.b2 import B2Crystal, B2SlipSystem, B2Workflow
+from atomdefectkit.b2 import B2Crystal, B2Workflow
+from atomdefectkit.materials import B2
 
 
 def parse_args():
@@ -62,23 +63,8 @@ def main():
         )
 
     if not args.skip_gamma:
-        workflow.calculate_gamma_lines(
-            [
-                B2SlipSystem(
-                    plane=(0, 1, 1),
-                    direction=(1, 0, 0),
-                    translation_fraction=1.0,
-                    name="{011}<100>",
-                ),
-                B2SlipSystem(
-                    plane=(1, -1, 0),
-                    direction=(1, 1, 1),
-                    translation_fraction=1.0,
-                    name="{1-10}<111>",
-                ),
-            ],
-            lattice_constant=a0,
-        )
+        # The {011}<100> and {1-10}<111> paths defined by the B2 prototype.
+        workflow.calculate_gamma_lines(list(B2.stacking_faults.values()), lattice_constant=a0)
 
     if bool(args.peierls_initial) != bool(args.peierls_final):
         raise ValueError("Provide both --peierls-initial and --peierls-final.")

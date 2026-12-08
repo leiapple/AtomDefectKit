@@ -1,8 +1,9 @@
-"""Peierls barrier workflows for BCC screw dislocations."""
+"""Peierls-barrier NEB workflows for screw dislocations."""
 
 from __future__ import annotations
 
 import logging
+import warnings
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -14,7 +15,8 @@ from ase.io import read
 from ase.mep import NEB
 from matscipy.elasticity import rotate_elastic_constants
 
-from atomdefectkit.data import reference_path
+from atomdefectkit.data import reference_file
+from atomdefectkit.materials import BCC_SCREW, ScrewDislocationGeometry
 from atomdefectkit.units import EV_TO_MEV
 from atomdefectkit.utils.optimizers import build_optimizer, normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
@@ -26,19 +28,44 @@ logger = logging.getLogger(__name__)
 DISLOCATIONS_PER_DIPOLE = 2
 
 
-class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
-    """Calculate Peierls barriers with a NEB workflow."""
+class PeierlsBarrier(CalculatorWorkflow):
+    """Calculate a screw-dislocation Peierls barrier with a climbing-image NEB.
+
+    Args:
+        initial_config: Relaxed initial dislocation cell.
+        final_config: Relaxed final cell with the core one Peierls valley away.
+        calculator: ASE-compatible calculator.
+        model_name: Model label used in plot legends and titles.
+        n_images: Number of NEB images, endpoints included.
+        optimizer: ASE optimizer label.
+        working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
+        geometry: Screw-dislocation geometry used for the core trajectory.
+            Defaults to the BCC 1/2<111> screw.
+        reference: Material id whose packaged DFT barrier is plotted for
+            comparison. Defaults to the ``element`` passed to :meth:`plot_barrier`.
+    """
 
     def __init__(
         self,
         initial_config,
         final_config,
-        calc=None,
+        calculator=None,
         model_name="uMLFFs",
-        Nreplica=16,
+        n_images=16,
         optimizer="FIRE",
         working_dir=".",
+        geometry: ScrewDislocationGeometry | None = None,
+        reference: str | None = None,
+        *,
+        calc=None,
+        Nreplica=None,
     ):
+        if calc is not None:
+            warnings.warn("'calc' is deprecated; use 'calculator'.", DeprecationWarning, stacklevel=2)
+            calculator = calc if calculator is None else calculator
+        if Nreplica is not None:
+            warnings.warn("'Nreplica' is deprecated; use 'n_images'.", DeprecationWarning, stacklevel=2)
+            n_images = Nreplica
         if len(initial_config) != len(final_config):
             raise ValueError("Initial and final NEB configurations must have equal atom counts.")
         if initial_config.get_chemical_symbols() != final_config.get_chemical_symbols():
@@ -49,14 +76,21 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         self.initial_config = initial_config
         self.final_config = final_config
         self.model_name = model_name
-        self.Nreplica = Nreplica
-        self.calculator = calc
+        self.n_images = n_images
+        self.calculator = calculator
         self.optimizer = normalize_optimizer_name(optimizer)
+        self.geometry = geometry or BCC_SCREW
+        self.reference = reference
         self.init_working_dir(working_dir, "screw_disloc")
 
-    def _reference_barrier_path(self, element: str) -> Path | None:
-        """Return the packaged DFT Peierls barrier for ``element``, if any."""
-        return reference_path("peierls_barrier", f"{element}_bcc_VASP.csv")
+    @property
+    def Nreplica(self):  # noqa: N802 - kept for backward compatibility
+        """Deprecated alias of ``n_images``."""
+        return self.n_images
+
+    def _reference_barrier_path(self, element: str | None = None) -> Path | None:
+        """Return the packaged DFT Peierls barrier for ``self.reference`` or ``element``, if any."""
+        return reference_file(self.reference or element, "peierls_barrier")
 
     def relax_initial_final(self, fmax=0.001, steps=10000):
         for label, config in [("initial", self.initial_config), ("final", self.final_config)]:
@@ -128,7 +162,7 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
                 preserve_constraints=preserve_constraints,
                 remove_translation=remove_translation,
             )
-            for ratio in np.linspace(0, 1, self.Nreplica)
+            for ratio in np.linspace(0, 1, self.n_images)
         ]
         for image in images:
             image.calc = self.calculator
@@ -152,8 +186,8 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         compare_vasp=True,
         vasp_data_file=None,
     ):
-        images = read(f"{self.path(trajectory)}@-{self.Nreplica}:")
-        reaction_coords = np.linspace(0, 1, self.Nreplica)
+        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
+        reaction_coords = np.linspace(0, 1, self.n_images)
         energies = []
 
         for i, image in enumerate(images):
@@ -173,9 +207,9 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         fig, ax = plt.subplots(figsize=(4, 4))
         ax.plot(reaction_coords, energies, "-o", label=self.model_name)
         if compare_vasp:
-            reference_path = Path(vasp_data_file) if vasp_data_file else self._reference_barrier_path(element)
-            if reference_path is not None and reference_path.exists():
-                reference_data = np.loadtxt(reference_path)
+            reference_data_file = Path(vasp_data_file) if vasp_data_file else self._reference_barrier_path(element)
+            if reference_data_file is not None and reference_data_file.exists():
+                reference_data = np.loadtxt(reference_data_file)
                 reference_reaction_coords = reference_data[:, 1] / max(reference_data[:, 1])
                 reference_energies = reference_data[:, 2] * EV_TO_MEV / DISLOCATIONS_PER_DIPOLE
                 ax.plot(reference_reaction_coords, reference_energies, "-s", label="DFT")
@@ -197,8 +231,8 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         Cij,
         a0_eq,
         trajectory="neb.traj",
-        slip_plane=(1, -1, 0),
-        slip_direction=(-1, -1, 2),
+        slip_plane=None,
+        slip_direction=None,
         save_csv=True,
         csv_name="dislocation_line_profile.csv",
         figure_name="dislocation_line_profile.png",
@@ -212,7 +246,9 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
             a0_eq: Equilibrium lattice constant in Angstrom.
             trajectory: NEB trajectory filename relative to ``working_dir``.
             slip_plane: Slip-plane normal used for the rotated elastic constants.
-            slip_direction: In-plane slip direction.
+                Defaults to ``self.geometry.slip_plane``.
+            slip_direction: In-plane slip direction. Defaults to
+                ``self.geometry.glide_direction``.
             save_csv: Whether to save the derived profile as a CSV file.
             csv_name: Output CSV filename saved inside ``working_dir``.
             figure_name: Output figure filename saved inside ``working_dir``.
@@ -220,14 +256,16 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
             use_stored_results: When True, prefer the stored ``SinglePointCalculator``
                 results carried by ``neb.traj`` images. By default this method
                 follows the original reference workflow and recomputes the stresses
-                with ``self.calc``.
+                with ``self.calculator``.
 
         Returns:
             tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, pandas.DataFrame]:
                 Figure, axes, and tabulated trajectory data.
         """
-        slip_plane = np.asarray(slip_plane, dtype=float)
-        slip_direction = np.asarray(slip_direction, dtype=float)
+        slip_plane = np.asarray(self.geometry.slip_plane if slip_plane is None else slip_plane, dtype=float)
+        slip_direction = np.asarray(
+            self.geometry.glide_direction if slip_direction is None else slip_direction, dtype=float
+        )
         line_direction = np.cross(slip_plane, slip_direction)
 
         slip_plane /= np.linalg.norm(slip_plane)
@@ -237,10 +275,10 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         rotation = np.array([slip_direction, slip_plane, line_direction])
         C6 = rotate_elastic_constants(np.asarray(Cij, dtype=float), rotation) * units.GPa
 
-        images = read(f"{self.path(trajectory)}@-{self.Nreplica}:")
+        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
         delta_x_list = []
         delta_y_list = []
-        burgers_vector_magnitude = a0_eq * np.sqrt(3.0) / 2.0
+        burgers_vector_magnitude = self.geometry.burgers_magnitude(a0_eq)
 
         raw_rows = []
         for i, image in enumerate(images):
@@ -280,7 +318,7 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
                 }
             )
 
-        path_length = a0_eq * np.sqrt(6.0) / 3.0
+        path_length = self.geometry.peierls_distance(a0_eq)
         x_values = np.arange(0.0, path_length, path_length / len(delta_y_list))
         y_values = -(np.asarray(delta_y_list) - delta_y_list[0]) / 2.0
 
@@ -325,3 +363,7 @@ class BCCScrewDislocPeierlsBarrier(CalculatorWorkflow):
         fig.savefig(self.path(figure_name), dpi=300)
         plt.close(fig)
         return fig, ax, profile
+
+
+#: Backward-compatible name of :class:`PeierlsBarrier`.
+BCCScrewDislocPeierlsBarrier = PeierlsBarrier

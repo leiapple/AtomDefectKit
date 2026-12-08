@@ -1,4 +1,7 @@
-"""Run the AtomDefectKit BCC benchmark for one model and one or more elements.
+"""Run the AtomDefectKit defect benchmark for one model and one or more materials.
+
+Materials are registered ids (see ``atomdefectkit.available_materials()``);
+an unregistered element symbol is treated as a BCC metal and needs ``--initial-a0``.
 
 Examples::
 
@@ -15,8 +18,9 @@ import argparse
 import json
 import logging
 
-from atomdefectkit import BasicProperties
-from atomdefectkit.benchmarks import ALL_STEPS, BCC_INITIAL_A0, run_bcc_benchmark
+from atomdefectkit import BasicProperties, available_materials
+from atomdefectkit.benchmarks import ALL_STEPS, run_benchmark
+from atomdefectkit.materials import resolve_material
 
 #: Parameters, device and label used for each backend in the published benchmarks.
 MODEL_PRESETS = {
@@ -66,14 +70,16 @@ def parse_args(argv=None):
     parser.add_argument("--label", default=None, help="Model label for plots. Defaults to the preset label.")
     parser.add_argument(
         "--element",
+        "--material",
+        dest="element",
         default="Nb",
-        help=f"Element symbol or comma-separated list. Known: {','.join(BCC_INITIAL_A0)}.",
+        help=f"Material id or comma-separated list. Registered: {','.join(available_materials())}.",
     )
     parser.add_argument(
         "--initial-a0",
         type=float,
         default=None,
-        help="Initial lattice-parameter guess in Angstrom (single element only).",
+        help="Initial lattice-parameter guess in Angstrom (single material only).",
     )
     parser.add_argument(
         "--steps",
@@ -83,7 +89,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--working-dir",
         default=None,
-        help="Output directory. Defaults to Test_<element>_<model>.",
+        help="Output directory. Defaults to Test_<material>_<model>.",
     )
     return parser.parse_args(argv)
 
@@ -99,24 +105,27 @@ def main(argv=None):
     elements = [element.strip() for element in args.element.split(",") if element.strip()]
     steps = [step.strip() for step in args.steps.split(",") if step.strip()]
     if args.initial_a0 is not None and len(elements) > 1:
-        raise SystemExit("--initial-a0 can only be used with a single element.")
+        raise SystemExit("--initial-a0 can only be used with a single material.")
     if args.working_dir is not None and len(elements) > 1:
-        raise SystemExit("--working-dir can only be used with a single element.")
+        raise SystemExit("--working-dir can only be used with a single material.")
+    try:
+        materials = [resolve_material(element, args.initial_a0) for element in elements]
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
     calculator = None
-    for element in elements:
+    for material in materials:
         workflow = BasicProperties(
             model_name=None if calculator else model,
             model_parameters=params,
             device=device,
             calculator=calculator,
-            working_dir=args.working_dir or f"Test_{element}_{model}",
+            working_dir=args.working_dir or f"Test_{material.id}_{model}",
         )
         calculator = workflow.calculator  # Load the model once and reuse it.
-        run_bcc_benchmark(
+        run_benchmark(
             workflow,
-            element,
-            initial_a0=args.initial_a0,
+            material,
             label=label,
             steps=steps,
             sf_num_steps=preset.get("sf_num_steps"),

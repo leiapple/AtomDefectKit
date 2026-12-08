@@ -1,4 +1,8 @@
-"""BCC screw dislocation setup and analysis tools."""
+"""Screw-dislocation setup and analysis tools.
+
+The geometry (Burgers vector, slip plane, core shift) comes from the
+material's crystal prototype, see :mod:`atomdefectkit.materials`.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +13,10 @@ import atomman.unitconvert as uc
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
-from ase.build import bulk
 from ase.data import atomic_numbers
 from ase.geometry import find_mic, wrap_positions
 
+from atomdefectkit.materials import Material, ScrewDislocationGeometry, bcc_material, resolve_material
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -138,11 +142,36 @@ def insert_light_element_at_dislocation_core(
     return result
 
 
-class BCCScrewDislocation(CalculatorWorkflow):
-    """Create, relax, and analyze screw dislocation dipoles in BCC metals."""
+class ScrewDislocation(CalculatorWorkflow):
+    """Create, relax, and analyze screw-dislocation dipoles.
 
-    def __init__(self, element, lattice_constant, elastic_constant, calculator, working_dir='.'):
-        self.element = element
+    Args:
+        material: :class:`~atomdefectkit.materials.Material` or a registered
+            material id. An unregistered element symbol is treated as BCC.
+        lattice_constant: Relaxed lattice constant in Angstrom.
+        elastic_constant: 6x6 elastic constants in GPa (Voigt notation).
+        calculator: ASE-compatible calculator.
+        working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
+        geometry: Screw geometry. Defaults to ``material.prototype.screw``.
+    """
+
+    def __init__(
+        self,
+        material: Material | str,
+        lattice_constant,
+        elastic_constant,
+        calculator,
+        working_dir=".",
+        geometry: ScrewDislocationGeometry | None = None,
+    ):
+        self.material = resolve_material(material, initial_a0=lattice_constant)
+        self.geometry = geometry or self.material.prototype.screw
+        if self.geometry is None:
+            raise ValueError(
+                f"The {self.material.structure} prototype defines no screw-dislocation geometry; "
+                "pass one with 'geometry'."
+            )
+        self.element = self.material.formula
         self.a0 = lattice_constant
         self.cij = np.array(elastic_constant, dtype=float, copy=True)
         if self.cij[3, 3] < 0.0:
@@ -168,47 +197,50 @@ class BCCScrewDislocation(CalculatorWorkflow):
 
         if (c11 - c12) <= 0.0 or (c11 + 2.0 * c12) <= 0.0 or c44 <= 0.0:
             raise ValueError(
-                "Elastic constants are mechanically unstable for cubic BCC "
+                f"Elastic constants are mechanically unstable for cubic {self.material.structure.upper()} "
                 f"(C11={c11:.6g}, C12={c12:.6g}, C44={c44:.6g} GPa); "
                 "skipping screw-dislocation workflow."
             )
 
     def create_dislocation_object(self):
-        """Build the atomman 1/2<111>{110} screw dislocation for this BCC metal.
+        """Build the atomman screw dislocation described by ``self.geometry``.
 
         Returns:
             atomman.defect.Dislocation: Dislocation solution and construction helper.
 
         Raises:
             ValueError: If the elastic constants are mechanically unstable.
+            NotImplementedError: If the prototype's elastic symmetry is not cubic.
         """
+        if self.material.prototype.elastic_symmetry != "cubic":
+            raise NotImplementedError("Screw dislocations are only set up for cubic elastic constants.")
         self.validate_cubic_elastic_constants()
-        C11 = uc.set_in_units(self.cij[0,0], "GPa")
-        C12 = uc.set_in_units(self.cij[0,1], "GPa")
-        C44 = uc.set_in_units(self.cij[3,3], "GPa")
+        C11 = uc.set_in_units(self.cij[0, 0], "GPa")
+        C12 = uc.set_in_units(self.cij[0, 1], "GPa")
+        C44 = uc.set_in_units(self.cij[3, 3], "GPa")
 
-        # Build the conventional BCC cell locally: the "A2--W--bcc" prototype
-        # lookup queries the NIST database, which fails on offline compute nodes.
-        unit_cell = am.load("ase_Atoms", bulk(self.element, "bcc", a=self.a0, cubic=True))
+        # Build the conventional cell locally: atomman's prototype lookup
+        # queries the NIST database, which fails on offline compute nodes.
+        unit_cell = am.load("ase_Atoms", self.material.build(self.a0))
         elastic_constants = am.ElasticConstants(C11=C11, C12=C12, C44=C44)
 
-        burgers_vector = np.array([0.5, 0.5, 0.5])
-        slip_plane = np.array([1, -1, 0])
-        line_direction = np.array([0.5, 0.5, 0.5])
-        shift_vector = np.array([0.0, 0.66666666666667, 0.0])
-
+        geometry = self.geometry
         return am.defect.Dislocation(
             unit_cell,
             elastic_constants,
-            burgers_vector,
-            line_direction,
-            slip_plane,
+            np.array(geometry.burgers),
+            np.array(geometry.line_direction),
+            np.array(geometry.slip_plane),
             m="x",
             n="y",
-            conventional_setting="i",
-            shift=shift_vector,
+            conventional_setting=geometry.conventional_setting,
+            shift=np.array(geometry.shift),
             shiftscale=True,
         )
+
+    def peierls_offset(self) -> np.ndarray:
+        """Return the Cartesian core offset to the next Peierls valley."""
+        return self.geometry.peierls_offset(self.a0)
 
     @staticmethod
     def insert_light_element(
@@ -247,8 +279,8 @@ class BCCScrewDislocation(CalculatorWorkflow):
         Returns:
             tuple: Base atomman system and relaxed dislocation atomman system.
         """
-        base_system, dislocation_dipole_ase, properties = (
-            self.build_dislocation_dipole_ase(dislocation, disloc_center)
+        base_system, dislocation_dipole_ase, properties = self.build_dislocation_dipole_ase(
+            dislocation, disloc_center, sizemults=self.geometry.sizemults
         )
         optimizer_name = normalize_optimizer_name(optimizer)
         if logfile is None:
@@ -265,14 +297,14 @@ class BCCScrewDislocation(CalculatorWorkflow):
         return base_system, relaxed_system
 
     @staticmethod
-    def build_dislocation_dipole_ase(dislocation, disloc_center=(0, 0, 0)):
+    def build_dislocation_dipole_ase(dislocation, disloc_center=(0, 0, 0), sizemults=(7, 5.5, 1)):
         """Build an unrelaxed screw-dislocation dipole as an ASE structure.
 
         Keeping construction separate from relaxation allows alloy workflows to
         apply one identical chemical decoration to translated endpoint cells.
         """
         base_system, dislocation_system = dislocation.dipole(
-            sizemults=[7, 5.5, 1],
+            sizemults=list(sizemults),
             center=disloc_center,
             centerscale=False,
             boxtilt=True,
@@ -299,6 +331,7 @@ class BCCScrewDislocation(CalculatorWorkflow):
 
         lattice_constant = dislocation.ucell.box.a
         burgers_vector = dislocation.dislsol.burgers
+        burgers_length = self.geometry.burgers_magnitude(lattice_constant)
         big_base_system = base_system.supersize(1, 1, 3)
         big_dislocation_system = dislocation_system.supersize(1, 1, 3)
         neighbor_cutoff = 0.9 * lattice_constant
@@ -322,10 +355,7 @@ class BCCScrewDislocation(CalculatorWorkflow):
                 + self.a0,
             ),
             "ylim": (0, dislocation_system.box.bvect[1] + 1.0),
-            "zlim": (
-                lattice_constant * 3**0.5 / 2 - 0.01,
-                2 * lattice_constant * 3**0.5 / 2 + 0.01,
-            ),
+            "zlim": (burgers_length - 0.01, 2 * burgers_length + 0.01),
             "figsize": 14,
             "arrowwidth": 1 / 100,
             "arrowscale": 2.5,
@@ -334,3 +364,16 @@ class BCCScrewDislocation(CalculatorWorkflow):
         plt.title(f"DD map: {self.element}")
         plt.savefig(filename, dpi=300)
         return plt.gcf()
+
+
+class BCCScrewDislocation(ScrewDislocation):
+    """1/2<111>{110} screw dislocation in a BCC metal, selected by element symbol."""
+
+    def __init__(self, element, lattice_constant, elastic_constant, calculator, working_dir="."):
+        super().__init__(
+            bcc_material(element, lattice_constant),
+            lattice_constant=lattice_constant,
+            elastic_constant=elastic_constant,
+            calculator=calculator,
+            working_dir=working_dir,
+        )

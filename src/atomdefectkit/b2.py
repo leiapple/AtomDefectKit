@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,25 +15,15 @@ from ase.data import atomic_numbers
 from ase.io import read
 
 from atomdefectkit.basic_properties import BasicProperties
-from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
+from atomdefectkit.materials import B2, Material, SlipSystem
+from atomdefectkit.neb import PeierlsBarrier
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, EV_PER_A3_TO_GPA, EV_TO_MEV
 
-EV_PER_ANGSTROM3_TO_GPA = 160.2176634
+#: Kept for backward compatibility; use ``atomdefectkit.units.EV_PER_A3_TO_GPA``.
+EV_PER_ANGSTROM3_TO_GPA = EV_PER_A3_TO_GPA
 
-
-def _integer_triplet(values: Sequence[int], name: str) -> tuple[int, int, int]:
-    vector = np.asarray(values, dtype=int)
-    if vector.shape != (3,) or not np.any(vector):
-        raise ValueError(f"{name} must be a non-zero integer triplet.")
-    return tuple(int(value) for value in vector)
-
-
-def _reduced_integer_vector(values: Sequence[int]) -> tuple[int, int, int]:
-    vector = np.asarray(values, dtype=int)
-    divisor = math.gcd(*[abs(int(value)) for value in vector if value])
-    if divisor:
-        vector //= divisor
-    return tuple(int(value) for value in vector)
+#: B2 slip translations use the shared :class:`atomdefectkit.materials.SlipSystem`.
+B2SlipSystem = SlipSystem
 
 
 @dataclass(frozen=True)
@@ -59,65 +48,17 @@ class B2Crystal:
     def formula(self) -> str:
         return "".join(self.species)
 
+    def to_material(self) -> Material:
+        """Return this crystal as a :class:`~atomdefectkit.materials.Material` with the B2 prototype."""
+        return Material(self.formula, tuple(self.species), B2, self.lattice_constant)
+
     def build(self, repetitions: Sequence[int] = (1, 1, 1)) -> Atoms:
         """Build a conventional cubic B2 cell and preserve sublattice labels."""
         repeats = np.asarray(repetitions, dtype=int)
         if repeats.shape != (3,) or np.any(repeats <= 0):
             raise ValueError("repetitions must contain three positive integers.")
-
-        atoms = Atoms(
-            symbols=list(self.species),
-            scaled_positions=((0.0, 0.0, 0.0), (0.5, 0.5, 0.5)),
-            cell=np.eye(3) * self.lattice_constant,
-            pbc=True,
-        )
-        atoms.new_array("b2_sublattice", np.array([0, 1], dtype=np.int8))
-        atoms.info.update(
-            {
-                "crystal_structure": "B2",
-                "b2_sublattice_0": self.species[0],
-                "b2_sublattice_1": self.species[1],
-            }
-        )
+        atoms = B2.build(self.species, self.lattice_constant)
         return atoms.repeat(tuple(int(value) for value in repeats))
-
-
-@dataclass(frozen=True)
-class B2SlipSystem:
-    """A B2 slip translation expressed in cubic lattice coordinates.
-
-    ``translation_fraction`` multiplies ``a * direction``. For example,
-    ``direction=(1, 1, 1)`` and ``translation_fraction=0.5`` represents
-    a 1/2<111> translation.
-    """
-
-    plane: tuple[int, int, int]
-    direction: tuple[int, int, int]
-    translation_fraction: float = 1.0
-    name: str | None = None
-
-    def __post_init__(self) -> None:
-        plane = _integer_triplet(self.plane, "plane")
-        direction = _integer_triplet(self.direction, "direction")
-        if np.dot(plane, direction) != 0:
-            raise ValueError("Slip direction must lie in the slip plane.")
-        if not np.isfinite(self.translation_fraction) or self.translation_fraction <= 0.0:
-            raise ValueError("translation_fraction must be a positive finite number.")
-        object.__setattr__(self, "plane", plane)
-        object.__setattr__(self, "direction", direction)
-
-    @property
-    def transverse_direction(self) -> tuple[int, int, int]:
-        """Return a reduced second in-plane vector for slab construction."""
-        return _reduced_integer_vector(np.cross(self.plane, self.direction))
-
-    def translation_distance(self, lattice_constant: float) -> float:
-        """Return the scalar used with the integer direction by the GSFE workflow."""
-        return float(lattice_constant) * self.translation_fraction
-
-    def burgers_magnitude(self, lattice_constant: float) -> float:
-        direction_norm = np.linalg.norm(np.asarray(self.direction, dtype=float))
-        return self.translation_distance(lattice_constant) * direction_norm
 
 
 def estimate_sinusoidal_peierls_stress(
@@ -162,10 +103,10 @@ def estimate_sinusoidal_peierls_stress(
     stress_ev_per_angstrom3 = (
         2.0 * np.pi * amplitude_per_length / (burgers_angstrom * period)
     )
-    return float(stress_ev_per_angstrom3 * EV_PER_ANGSTROM3_TO_GPA)
+    return float(stress_ev_per_angstrom3 * EV_PER_A3_TO_GPA)
 
 
-class B2PeierlsBarrier(BCCScrewDislocPeierlsBarrier):
+class B2PeierlsBarrier(PeierlsBarrier):
     """Endpoint-based NEB with an explicit dislocation multiplicity."""
 
     def __init__(self, *args, dislocation_count: int, **kwargs) -> None:
@@ -176,10 +117,10 @@ class B2PeierlsBarrier(BCCScrewDislocPeierlsBarrier):
 
     def barrier_profile(self, trajectory: str = "neb.traj") -> pd.DataFrame:
         """Return total and per-dislocation NEB energies without hidden scaling."""
-        images = read(f"{self.path(trajectory)}@-{self.Nreplica}:")
+        images = read(f"{self.path(trajectory)}@-{self.n_images}:")
         total_energies = []
         for image in images:
-            image.calc = self.calc
+            image.calc = self.calculator
             total_energies.append(image.get_potential_energy())
         total_energies = np.asarray(total_energies, dtype=float)
         relative_total = total_energies - np.min(total_energies)
@@ -201,7 +142,7 @@ class B2PeierlsBarrier(BCCScrewDislocPeierlsBarrier):
         fig, ax = plt.subplots(figsize=(4, 4))
         ax.plot(
             data["reaction_coordinate"],
-            1000.0 * data["relative_energy_per_dislocation_eV"],
+            EV_TO_MEV * data["relative_energy_per_dislocation_eV"],
             "-o",
             label=self.model_name,
         )
@@ -269,7 +210,7 @@ class B2Workflow:
         slip_system: B2SlipSystem,
         *,
         lattice_constant: float | None = None,
-        layers: int = 24,
+        layers: int | None = None,
         num_steps: int = 20,
         fmax: float = 0.01,
         steps: int = 1000,
@@ -281,7 +222,10 @@ class B2Workflow:
 
         The shared stacking-fault engine returns J/m^2. Convert at this API
         boundary to retain the B2 result and combined-plot conventions.
+        ``layers`` defaults to ``slip_system.layers``, or 24 if that is unset.
         """
+        if layers is None:
+            layers = slip_system.layers or 24
         a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
         bulk = self.build_bulk()
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
@@ -340,7 +284,7 @@ class B2Workflow:
             if energies.ndim != 1 or len(energies) < 2 or not np.all(np.isfinite(energies)):
                 raise ValueError(f"Gamma line '{label}' must contain finite 1D data.")
             coordinates = np.linspace(0.0, 1.0, len(energies))
-            energies_mev = 1000.0 * energies
+            energies_mev = EV_TO_MEV * energies
             ax.plot(coordinates, energies_mev, "-o", markersize=3, label=label)
             rows.extend(
                 {
@@ -397,9 +341,9 @@ class B2Workflow:
         return B2PeierlsBarrier(
             initial_config=initial_config,
             final_config=final_config,
-            calc=self.calculator,
+            calculator=self.calculator,
             model_name=model_label,
-            Nreplica=replicas,
+            n_images=replicas,
             optimizer=optimizer,
             working_dir=self.working_dir / "peierls_barrier",
             dislocation_count=dislocation_count,

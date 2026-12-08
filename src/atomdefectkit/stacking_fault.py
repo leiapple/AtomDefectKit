@@ -12,7 +12,7 @@ from ase.build.tools import cut, rotate
 from ase.constraints import FixedLine, FixedPlane
 from ase.io import write
 
-from atomdefectkit.data import miller_label, reference_path
+from atomdefectkit.data import reference_file
 from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, J_TO_MJ
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
@@ -83,6 +83,7 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         info: str = "Calculated",
         optimizer: str = "FIRE",
         working_dir: str = ".",
+        reference: str | None = None,
     ) -> None:
         """Initialize the stacking-fault workflow.
 
@@ -94,10 +95,13 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             optimizer: Geometry optimizer to use. Supported values are ``FIRE``,
                 ``BFGS``, and ``LBFGS``.
             working_dir: Directory where logs, plots, and text outputs are saved.
+            reference: Material id whose packaged DFT curves are plotted for
+                comparison. Defaults to ``formula`` or the single element symbol.
 
         Raises:
             ValueError: If ``optimizer`` is not one of the supported names.
         """
+        self.reference = reference
         self.atoms = atoms.copy()
         self.calculator = calculator
         self.formula = formula or self.atoms.get_chemical_formula()
@@ -107,27 +111,25 @@ class StackingFaultWorkflow(CalculatorWorkflow):
 
     def _reference_curve_path(self, miller) -> Path | None:
         """Return the packaged DFT stacking-fault curve for ``miller``, if any."""
-        label = miller_label(miller)
-        candidates = [self.formula]
+        candidates = [self.reference, self.formula]
         symbols = set(self.atoms.get_chemical_symbols())
         if len(symbols) == 1:
             candidates.append(symbols.pop())
-        for prefix in candidates:
-            path = reference_path("stacking_fault", f"{prefix}_{label}.csv")
+        for material in candidates:
+            path = reference_file(material, "stacking_fault", miller)
             if path is not None:
                 return path
         return None
 
     @staticmethod
-    def _format_reference_curve(reference_curve: np.ndarray, miller) -> tuple[np.ndarray, np.ndarray]:
-        x_values = reference_curve[:, 0]
-        y_values = reference_curve[:, 1] * J_TO_MJ
+    def _format_reference_curve(reference_curve: np.ndarray, miller=None) -> tuple[np.ndarray, np.ndarray]:
+        """Return reference x values and energies in mJ/m^2.
 
-        miller_abs = tuple(abs(int(index)) for index in miller)
-        if miller_abs == (1, 1, 2):
-            y_values = y_values[::-1]
-
-        return x_values, y_values
+        Packaged curves are stored in J/m^2 and in the sliding direction used
+        by this workflow, so no per-plane reordering is needed. ``miller`` is
+        accepted for backward compatibility and ignored.
+        """
+        return reference_curve[:, 0], reference_curve[:, 1] * J_TO_MJ
 
     def _relax(self, atoms, fmax=0.01, steps=1000, logfile="stacking_fault_relax.log"):
         """Relax a structure with the workflow calculator and optimizer.

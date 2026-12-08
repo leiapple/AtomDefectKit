@@ -1,4 +1,8 @@
-"""Point-defect and basic-property workflows for BCC metals."""
+"""Bulk, surface, point-defect and phonon workflows.
+
+Structure-specific inputs (interstitial sites, surfaces, phonon paths) come
+from :mod:`atomdefectkit.materials`; the methods here work for any structure.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +17,8 @@ from ase import units
 from matscipy.elasticity import fit_elastic_constants
 from scipy.optimize import least_squares
 
-from atomdefectkit.data import reference_path
+from atomdefectkit.data import reference_file
+from atomdefectkit.materials import BCC
 from atomdefectkit.model_loader import load_model
 from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
@@ -21,7 +26,13 @@ from atomdefectkit.utils.optimizers import relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 from atomdefectkit.utils.slabs import build_surface_slab
 
-DEFAULT_SURFACES = [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 1, 2)]
+#: Default surfaces for ``save_properties``; the BCC prototype's surfaces.
+DEFAULT_SURFACES = list(BCC.surfaces)
+
+#: Suffix of point-defect formation-energy keys in saved property files.
+FORMATION_ENERGY_SUFFIX = "_formation_energy"
+
+#: Point-defect keys and plot labels written by the BCC benchmark.
 POINT_DEFECT_KEYS = [
     ("vacancy_formation_energy", "Vacancy"),
     ("octahedral_formation_energy", "Octahedral"),
@@ -30,6 +41,19 @@ POINT_DEFECT_KEYS = [
     ("inter_110_formation_energy", "Inter 110"),
     ("inter_111_formation_energy", "Inter 111"),
 ]
+
+
+def formation_energy_key(name: str) -> str:
+    """Return the saved-property key for a point defect, e.g. ``"vacancy" -> "vacancy_formation_energy"``."""
+    return name if name.endswith(FORMATION_ENERGY_SUFFIX) else f"{name}{FORMATION_ENERGY_SUFFIX}"
+
+
+def point_defect_label(key: str) -> str:
+    """Return a plot label for a formation-energy key, e.g. ``"inter_100_formation_energy" -> "Inter 100"``."""
+    known = dict(POINT_DEFECT_KEYS)
+    if key in known:
+        return known[key]
+    return key.removesuffix(FORMATION_ENERGY_SUFFIX).replace("_", " ").title()
 
 
 class BasicProperties(CalculatorWorkflow):
@@ -82,6 +106,7 @@ class BasicProperties(CalculatorWorkflow):
         info: str = "Calculated",
         optimizer: str = "FIRE",
         working_dir: str | None = None,
+        **kwargs,
     ):
         """Create a stacking-fault workflow that reuses this workflow calculator.
 
@@ -92,6 +117,7 @@ class BasicProperties(CalculatorWorkflow):
             optimizer: Geometry optimizer label passed to the stacking-fault workflow.
             working_dir: Optional directory for stacking-fault outputs. When omitted,
                 ``self.working_dir`` is reused.
+            **kwargs: Passed to :class:`StackingFaultWorkflow`, e.g. ``reference``.
 
         Returns:
             StackingFaultWorkflow: Workflow instance sharing this calculator.
@@ -105,6 +131,7 @@ class BasicProperties(CalculatorWorkflow):
             info=info,
             optimizer=optimizer,
             working_dir=working_dir or self.working_dir,
+            **kwargs,
         )
 
     def create_traction_separation_workflow(
@@ -114,6 +141,7 @@ class BasicProperties(CalculatorWorkflow):
         repeat=(3, 3, 16),
         working_dir: str | None = None,
         optimizer: str = "FIRE",
+        **kwargs,
     ):
         """Create a traction-separation workflow that reuses this workflow calculator.
 
@@ -124,6 +152,8 @@ class BasicProperties(CalculatorWorkflow):
             working_dir: Optional directory for traction-separation outputs. When
                 omitted, ``self.working_dir`` is reused.
             optimizer: Geometry optimizer label passed to the TS workflow.
+            **kwargs: Passed to :class:`TractionSeparationWorkflow`, e.g.
+                ``reference`` or ``adsorbate``.
 
         Returns:
             TractionSeparationWorkflow: Workflow instance sharing this calculator.
@@ -137,6 +167,7 @@ class BasicProperties(CalculatorWorkflow):
             repeat=repeat,
             working_dir=working_dir or self.working_dir,
             optimizer=optimizer,
+            **kwargs,
         )
 
     def create_screw_dislocation_workflow(
@@ -149,19 +180,20 @@ class BasicProperties(CalculatorWorkflow):
         """Create a screw-dislocation workflow that reuses this workflow calculator.
 
         Args:
-            element: Chemical symbol of the BCC metal.
+            element: :class:`~atomdefectkit.materials.Material`, registered
+                material id, or element symbol (treated as BCC if unregistered).
             lattice_constant: Relaxed lattice constant in Angstrom.
             elastic_constant: Elastic constants array passed to the screw workflow.
             working_dir: Optional output directory. When omitted, ``self.working_dir``
                 is reused.
 
         Returns:
-            BCCScrewDislocation: Workflow instance sharing this calculator.
+            ScrewDislocation: Workflow instance sharing this calculator.
         """
-        from atomdefectkit.screw import BCCScrewDislocation
+        from atomdefectkit.screw import ScrewDislocation
 
-        return BCCScrewDislocation(
-            element=element,
+        return ScrewDislocation(
+            element,
             lattice_constant=lattice_constant,
             elastic_constant=elastic_constant,
             calculator=self.calculator,
@@ -271,18 +303,20 @@ class BasicProperties(CalculatorWorkflow):
         )
         return atoms.cell.cellpar()[0]
 
-    def calculate_elastic_constants(self, structure, verbose=True):
-        """Fit cubic elastic constants with matscipy.
+    def calculate_elastic_constants(self, structure, verbose=True, symmetry="cubic"):
+        """Fit elastic constants with matscipy.
 
         Args:
             structure: Equilibrium structure.
             verbose: Passed to ``matscipy.elasticity.fit_elastic_constants``.
+            symmetry: Crystal symmetry for the fit, e.g. ``"cubic"``; usually
+                ``material.prototype.elastic_symmetry``.
 
         Returns:
             np.ndarray: 6x6 elastic-constant matrix in GPa (Voigt notation).
         """
         structure.calc = self.calculator
-        Cij, _ = fit_elastic_constants(structure, symmetry="cubic", verbose=verbose)
+        Cij, _ = fit_elastic_constants(structure, symmetry=symmetry, verbose=verbose)
         return Cij / units.GPa
 
     def calculate_surface_energy(self, structure, miller_indices, vacuum=10.0, n_layers=5):
@@ -480,12 +514,16 @@ class BasicProperties(CalculatorWorkflow):
         plt.close(fig)
         return fig_path
 
-    def calculate_vacancy_formation_energy(self, structure, supercell=(4, 4, 4)):
+    def calculate_vacancy_formation_energy(self, structure, supercell=(4, 4, 4), site_index=0):
         """Calculate the relaxed mono-vacancy formation energy.
+
+        The reference is the perfect-crystal energy per atom, which is exact for
+        a pure element. For compounds it ignores chemical potentials.
 
         Args:
             structure: Equilibrium unit cell.
             supercell: Repetitions used to build the supercell.
+            site_index: Supercell atom to remove, e.g. to choose the sublattice.
 
         Returns:
             float: Vacancy formation energy in eV.
@@ -495,7 +533,7 @@ class BasicProperties(CalculatorWorkflow):
         perfect_energy = structure.get_potential_energy()
 
         vacancy_structure = structure.copy()
-        del vacancy_structure[0]
+        del vacancy_structure[site_index]
         vacancy_structure.calc = self.calculator
         vacancy_energy = self.relax_fire_bfgs(vacancy_structure).get_potential_energy()
         return vacancy_energy - (perfect_energy * (len(structure) - 1) / len(structure))
@@ -508,18 +546,24 @@ class BasicProperties(CalculatorWorkflow):
         dumbbell=False,
         relax_flag=True,
         supercell=(4, 4, 4),
+        host_index=1,
     ):
         """Calculate a self- or foreign-interstitial formation energy.
+
+        The reference is the perfect-crystal energy per atom, which is exact for
+        a self-interstitial in a pure element.
 
         Args:
             structure: Equilibrium unit cell.
             inter_atom: Chemical symbol of the inserted atom.
             interstitial_position: Cartesian position in Angstrom. With
-                ``dumbbell=True``, a pair of positions: atom 1 of the supercell is
-                moved to the first one and the new atom is placed at the second.
+                ``dumbbell=True``, a pair of positions: supercell atom
+                ``host_index`` is moved to the first one and the new atom is
+                placed at the second.
             dumbbell: Whether to build a split (dumbbell) interstitial.
             relax_flag: Whether to relax the defect structure.
             supercell: Repetitions used to build the supercell.
+            host_index: Supercell atom split into the dumbbell.
 
         Returns:
             float: Interstitial formation energy in eV.
@@ -530,7 +574,7 @@ class BasicProperties(CalculatorWorkflow):
 
         interstitial_structure = structure.copy()
         if dumbbell:
-            interstitial_structure.positions[1] = interstitial_position[0]
+            interstitial_structure.positions[host_index] = interstitial_position[0]
             interstitial_structure.append(inter_atom)
             interstitial_structure.positions[-1] = interstitial_position[1]
         else:
@@ -565,61 +609,75 @@ class BasicProperties(CalculatorWorkflow):
         energies,
         Cij,
         surface_energy,
-        vacancy_formation_energy,
-        octahedral_formation_energy,
-        tetrahedral_formation_energy,
-        inter_100_formation_energy,
-        inter_110_formation_energy,
-        inter_111_formation_energy,
+        point_defects=None,
         miller_indices_list=None,
         save_name="calculated_data.json",
-        volume_scale=2.0,
-        energy_scale=2.0,
+        atoms_per_cell=2,
+        volume_scale=None,
+        energy_scale=None,
+        **formation_energies,
     ) -> str:
         """Serialize calculated basic-property results to a JSON summary file.
 
         Parameters
         ----------
         volumes, energies : array-like
-            Equation-of-state volumes and energies.
+            Equation-of-state volumes (Angstrom^3) and energies (eV) of the cell.
         Cij : array-like
-            Elastic constants array.
+            6x6 elastic constants in GPa.
         surface_energy : array-like
             Surface energies ordered by ``miller_indices_list``.
-        vacancy_formation_energy, octahedral_formation_energy, tetrahedral_formation_energy : float
-            Point-defect formation energies in eV.
-        inter_100_formation_energy, inter_110_formation_energy, inter_111_formation_energy : float
-            Dumbbell/interstitial formation energies in eV.
+        point_defects : Mapping[str, float] | None
+            Point-defect formation energies in eV keyed by defect name, e.g.
+            ``{"vacancy": 2.5, "inter_111": 3.1}``.
         miller_indices_list : list[tuple[int, int, int]] | None
             Miller indices associated with ``surface_energy``.
         save_name : str
             Output JSON filename saved inside ``self.working_dir``.
-        volume_scale, energy_scale : float
-            Divisors applied before serialization, matching the historical script output.
+        atoms_per_cell : int
+            Atoms in the EOS cell. Volumes and energies are saved per atom.
+            The default of 2 matches the conventional BCC cell.
+        volume_scale, energy_scale : float | None
+            Explicit divisors that override ``atoms_per_cell``.
+        **formation_energies
+            Formation energies passed as ``<name>_formation_energy=value``,
+            e.g. ``vacancy_formation_energy=2.5``. Kept for backward compatibility.
 
         Returns
         -------
         str
             Path to the saved JSON file.
         """
+        if point_defects is not None and not hasattr(point_defects, "items"):
+            raise TypeError(
+                "point_defects must be a mapping of defect name to formation energy; pass "
+                "single defects as keywords, e.g. vacancy_formation_energy=2.5."
+            )
+        unexpected = [key for key in formation_energies if not key.endswith(FORMATION_ENERGY_SUFFIX)]
+        if unexpected:
+            raise TypeError(f"save_properties() got unexpected keyword argument(s): {', '.join(unexpected)}")
         if miller_indices_list is None:
             miller_indices_list = DEFAULT_SURFACES
+        volume_scale = atoms_per_cell if volume_scale is None else volume_scale
+        energy_scale = atoms_per_cell if energy_scale is None else energy_scale
 
+        defects = {formation_energy_key(name): value for name, value in (point_defects or {}).items()}
+        defects.update(formation_energies)
+        # Vacancy first, then the order given.
+        ordered = sorted(defects, key=lambda key: key != formation_energy_key("vacancy"))
+
+        Cij = np.asarray(Cij, dtype=float)
         calculated_data = {
             "volumes": (np.asarray(volumes) / volume_scale).tolist(),
             "energies": (np.asarray(energies) / energy_scale).tolist(),
             "C11": float(Cij[0, 0]),
             "C12": float(Cij[0, 1]),
             "C44": float(Cij[3, 3]),
+            "Cij": Cij.tolist(),
             "surface_energies": {
-                str(miller): float(surface_energy[i]) for i, miller in enumerate(miller_indices_list)
+                str(tuple(miller)): float(surface_energy[i]) for i, miller in enumerate(miller_indices_list)
             },
-            "vacancy_formation_energy": float(vacancy_formation_energy),
-            "octahedral_formation_energy": float(octahedral_formation_energy),
-            "tetrahedral_formation_energy": float(tetrahedral_formation_energy),
-            "inter_100_formation_energy": float(inter_100_formation_energy),
-            "inter_110_formation_energy": float(inter_110_formation_energy),
-            "inter_111_formation_energy": float(inter_111_formation_energy),
+            **{key: float(defects[key]) for key in ordered},
         }
 
         output_path = self.path(save_name)
@@ -647,13 +705,15 @@ class BasicProperties(CalculatorWorkflow):
             Path to the saved figure.
         """
         def _resolve_packaged_reference(path_like):
-            """Resolve bundled DFT reference JSONs when a relative path is unavailable."""
+            """Resolve ``dft_<id>.json`` to the packaged reference when the path does not exist."""
             candidate = os.fspath(path_like)
             if os.path.exists(candidate):
                 return candidate
             filename = os.path.basename(candidate)
             if filename.startswith("dft_") and filename.endswith(".json"):
-                return reference_path("basic_properties", filename) or candidate
+                material = filename.removeprefix("dft_").removesuffix(".json")
+                packaged = reference_file(material, "basic_properties")
+                return os.fspath(packaged) if packaged is not None else candidate
             return candidate
 
         def _load_data(data_or_path):
@@ -699,7 +759,7 @@ class BasicProperties(CalculatorWorkflow):
             dft_data = _load_data(dft_data)
 
         def _values(keys, data):
-            return None if data is None else [data[key] for key in keys]
+            return None if data is None else [data.get(key, np.nan) for key in keys]
 
         fig, axes = plt.subplots(2, 2, figsize=(10, 10))
         title = "Calculated Data Summary" if dft_data is None else "Comparison of Calculated Data with DFT Data"
@@ -737,17 +797,20 @@ class BasicProperties(CalculatorWorkflow):
             "Surface Energy Comparison",
         )
 
-        defect_keys = [key for key, _ in POINT_DEFECT_KEYS]
-        _bar_compare(
-            axes[1, 1],
-            [label for _, label in POINT_DEFECT_KEYS],
-            _values(defect_keys, calculated_data),
-            _values(defect_keys, dft_data),
-            "Defect Type",
-            "Formation Energy (eV)",
-            "Point Defects Formation Energy Comparison",
-            rotate=True,
-        )
+        defect_keys = [key for key in calculated_data if key.endswith(FORMATION_ENERGY_SUFFIX)]
+        if defect_keys:
+            _bar_compare(
+                axes[1, 1],
+                [point_defect_label(key) for key in defect_keys],
+                _values(defect_keys, calculated_data),
+                _values(defect_keys, dft_data),
+                "Defect Type",
+                "Formation Energy (eV)",
+                "Point Defects Formation Energy Comparison",
+                rotate=True,
+            )
+        else:
+            axes[1, 1].set_axis_off()
 
         fig.tight_layout(rect=[0, 0, 1, 0.96])
         output_path = self.path(save_name)

@@ -8,6 +8,13 @@ from atomdefectkit.b2 import (
     estimate_sinusoidal_peierls_stress,
 )
 from atomdefectkit.basic_properties import BasicProperties
+from atomdefectkit.materials import (
+    CrystalPrototype,
+    Material,
+    available_materials,
+    get_material,
+    register_material,
+)
 from atomdefectkit.model_discovery import discover_models
 from atomdefectkit.model_loader import import_model_module, load_model
 from atomdefectkit.registry import MODEL_METADATA, MODEL_REGISTRY
@@ -26,13 +33,18 @@ __all__ = [
     "MODEL_METADATA",
     "MODEL_REGISTRY",
     "BasicProperties",
+    "CrystalPrototype",
+    "Material",
     "StackingFaultCurve",
     "StackingFaultWorkflow",
     "TractionSeparationCurve",
     "TractionSeparationWorkflow",
+    "available_materials",
     "available_model_metadata",
     "available_models",
+    "get_material",
     "load_model",
+    "register_material",
 ]
 
 
