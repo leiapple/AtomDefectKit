@@ -10,7 +10,8 @@ The workflows take their structure-specific inputs from
 * a :class:`~atomdefectkit.materials.CrystalPrototype` describes one crystal
   structure: the conventional-cell builder, interstitial sites, point-defect
   supercell, surfaces, phonon band path, stacking-fault slip systems,
-  traction-separation surfaces and screw-dislocation geometry;
+  traction-separation surfaces, screw-dislocation geometry and named
+  dislocation geometries (``dislocations``) for the monopole builder;
 * a :class:`~atomdefectkit.materials.Material` combines a prototype with
   chemical species and a starting lattice constant.
 
@@ -215,6 +216,20 @@ the dislocation object:
 
 If these conditions fail, the workflow raises a clear error and the example
 scripts skip the screw-dislocation section instead of crashing the entire run.
+
+Dislocation monopoles
+^^^^^^^^^^^^^^^^^^^^^
+
+:class:`~atomdefectkit.dislocation.DislocationMonopole` builds one straight
+dislocation of any character (edge, screw or mixed) from a
+:class:`~atomdefectkit.materials.DislocationGeometry`, or from the name of one
+in ``material.prototype.dislocations``. The cell is a cylinder of mobile atoms
+inside a shell fixed at the anisotropic Volterra field, periodic along the
+line (x glide, y slip-plane normal, z line). A dislocation with a partial
+Burgers vector can start as two partials (``partial_separation``).
+``energy_profile()`` returns E_atm(R) for core energies; it needs a calculator
+with per-atom energies, such as LAMMPS. See :doc:`b2` for the four B2
+dislocations and ``scripts/run_b2_dislocations.py``.
 
 NEB
 ^^^

@@ -2,7 +2,7 @@ Getting started
 ===============
 
 AtomDefectKit is built around reusable ASE-compatible workflows for defect and
-surface calculations in BCC metals. The package separates model loading from
+surface calculations in BCC metals and ordered B2 compounds. The package separates model loading from
 workflow logic, so the same workflow class can be driven by different MLIP
 backends.
 

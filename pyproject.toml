@@ -1,7 +1,7 @@
 [project]
 name = "atomdefectkit"
 version = "0.1.0"
-description = "Atomistic defect workflows and model-loader utilities for BCC metals."
+description = "Atomistic defect workflows and model-loader utilities for BCC metals and B2 compounds."
 readme = "README.md"
 authors = [
     { name = "Lei Zhang", email = "lei.zhang9@tue.nl" }

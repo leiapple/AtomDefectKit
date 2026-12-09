@@ -2,14 +2,16 @@
 
 ![AtomDefectKit logo](assets/atomdefectkit_logo_primary.png)
 
-`AtomDefectKit` is a Python package for atomistic defect simulations and analysis, with the current workflows focused on BCC metals, screw dislocations, and related defect physics.
+`AtomDefectKit` is a Python package for atomistic defect simulations and analysis. It covers BCC metals (V, Nb, Ta, Mo, W) and ordered B2 compounds (NiAl, CoTi, FeAl), with screw and edge dislocations and related defect physics. Crystal structures are described by a materials layer, so more structures can be added without changing the workflows.
 
-Current migrated components:
+Current components:
 
-- basic PACE-backed property and point-defect calculations
+- bulk, point-defect, surface and phonon calculations with any registered MLIP backend
 - model loading through a registry-based `models/` package
-- screw dislocation setup and DD-map workflows
-- edge and screw dislocation monopoles (B2 a[001] and a[-111] on (110))
+- screw-dislocation dipoles and DD maps
+- edge and screw dislocation monopoles, optionally split into partials, with core energies (B2 a[001] and a[-111] on (110), after La Rosa et al. 2025)
+- B2 gamma lines and Peierls barriers
+- a benchmark step registry and a command-line driver, plus DFT comparison
 - NEB-based Peierls barrier workflow
 - PACE training-log analysis and benchmark plotting
 - stacking-fault and traction-separation curve containers
@@ -50,7 +52,7 @@ scripts/
 
 Workflows do not hard-code the crystal structure. Everything structure-specific
 (how to build the cell, interstitial sites, surfaces, slip systems, phonon path,
-screw-dislocation geometry) lives in a `CrystalPrototype` in
+screw-dislocation geometry, dislocation monopole geometries) lives in a `CrystalPrototype` in
 `src/atomdefectkit/materials/`, and a `Material` combines a prototype with its
 species and a starting lattice constant. V, Nb, Ta, Mo and W are registered BCC
 materials; `B2` is a second prototype for ordered AB compounds, with NiAl, CoTi

@@ -26,8 +26,9 @@ and ``--initial-a0``:
 
 The benchmark runs the EOS, elastic constants, one vacancy (on the first
 sublattice), the (100) and (110) surface energies and both gamma lines; B2 has
-no phonon path, traction surfaces or screw geometry yet, so those steps are
-skipped. The (100) surface energy is the average of the A- and B-terminated
+no phonon path, traction surfaces or screw-dipole geometry yet, so those steps
+are skipped. Single edge and screw dislocations are covered by the monopole
+workflow below. The (100) surface energy is the average of the A- and B-terminated
 faces, and the vacancy energy uses no chemical potentials.
 
 .. code-block:: python
