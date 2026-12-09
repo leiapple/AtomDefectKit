@@ -42,6 +42,7 @@ src/atomdefectkit/
 scripts/
   run_benchmark.py        # command-line benchmark driver for any backend
   compare_with_dft.py     # post-processing: overlay a benchmark run on DFT data
+  run_b2_dislocations.py  # La Rosa 2025 B2 edge/screw monopoles with an EAM potential
   slurm_run_model_test.sh # SLURM template
 ```
 

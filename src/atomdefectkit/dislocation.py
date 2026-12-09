@@ -20,6 +20,7 @@ import atomman as am
 import atomman.unitconvert as uc
 import matplotlib.pyplot as plt
 import numpy as np
+from ase.calculators.calculator import PropertyNotImplementedError
 from ase.constraints import FixAtoms
 
 from atomdefectkit.materials import (
@@ -32,12 +33,18 @@ from atomdefectkit.materials import (
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
+#: Mobile radius and fixed-shell width (Angstrom) for quick prototyping runs.
+PROTOTYPE_RADIUS = 40.0
+PROTOTYPE_BOUNDARY_WIDTH = 10.0
 
-def la_rosa_2025_cell(material_id: str, geometry_name: str) -> dict:
+
+def la_rosa_2025_cell(material_id: str, geometry_name: str, prototype: bool = False) -> dict:
     """Return the monopole cell of La Rosa et al. 2025 (Table A.7) as builder keyword arguments.
 
     The cell is square in the paper, so the mobile radius is 28 nm and the
-    fixed shell fills the rest of the half-width of the smaller side.
+    fixed shell fills the rest of the half-width of the smaller side (about
+    0.5 M atoms). ``prototype=True`` keeps the paper's line length but uses
+    :data:`PROTOTYPE_RADIUS` and :data:`PROTOTYPE_BOUNDARY_WIDTH` (about 10-25 k atoms).
 
     Returns:
         dict: ``line_length``, ``radius`` and ``boundary_width`` in Angstrom.
@@ -50,6 +57,8 @@ def la_rosa_2025_cell(material_id: str, geometry_name: str) -> dict:
     except KeyError:
         known = ", ".join(sorted(LA_ROSA_2025_MONOPOLE_CELLS))
         raise KeyError(f"No La Rosa 2025 cell for {material_id!r} / {geometry_name!r}. Materials: {known}.") from None
+    if prototype:
+        return {"line_length": 10.0 * line_nm, "radius": PROTOTYPE_RADIUS, "boundary_width": PROTOTYPE_BOUNDARY_WIDTH}
     radius = 10.0 * LA_ROSA_2025_MOBILE_RADIUS_NM
     half_width = 10.0 * min(glide_nm, normal_nm) / 2.0
     return {"line_length": 10.0 * line_nm, "radius": radius, "boundary_width": half_width - radius}
@@ -317,7 +326,13 @@ class DislocationMonopole(CalculatorWorkflow):
         for atoms in (structure, base):
             atoms = atoms.copy()
             atoms.calc = self.calculator
-            energies.append(atoms.get_potential_energies())
+            try:
+                energies.append(atoms.get_potential_energies())
+            except PropertyNotImplementedError:
+                raise NotImplementedError(
+                    f"{type(self.calculator).__name__} gives no per-atom energies; "
+                    "energy_profile needs a calculator that does (e.g. LAMMPS, EMT)."
+                ) from None
         centre = np.mean(self.core_positions, axis=0)[:2]
         reference_xy = base.positions[:, :2] - centre
         distances = np.linalg.norm(reference_xy, axis=1)
