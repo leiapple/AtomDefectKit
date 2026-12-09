@@ -75,6 +75,10 @@ Core workflows
    :members:
    :undoc-members:
 
+.. automodule:: atomdefectkit.dislocation
+   :members:
+   :undoc-members:
+
 .. automodule:: atomdefectkit.neb
    :members:
    :undoc-members:

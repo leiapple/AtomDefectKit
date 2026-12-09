@@ -9,6 +9,7 @@ Current migrated components:
 - basic PACE-backed property and point-defect calculations
 - model loading through a registry-based `models/` package
 - screw dislocation setup and DD-map workflows
+- edge and screw dislocation monopoles (B2 a[001] and a[-111] on (110))
 - NEB-based Peierls barrier workflow
 - PACE training-log analysis and benchmark plotting
 - stacking-fault and traction-separation curve containers
@@ -27,6 +28,7 @@ src/atomdefectkit/
   stacking_fault.py       # generalized stacking-fault curves
   traction_separation.py  # traction-separation curves, incl. H coverage
   screw.py                # screw-dislocation dipoles and DD maps
+  dislocation.py          # single edge/screw dislocations (monopoles), optional partial split
   neb.py                  # Peierls barrier NEB and core trajectory
   b2.py                   # ordered B2 (CsCl) compounds: gamma lines, Peierls barriers
   steps.py                # benchmark step registry: register_step()

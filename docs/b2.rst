@@ -104,3 +104,38 @@ Here ``E_P`` is the sinusoidal amplitude. A reported NEB peak-to-valley barrier
 is ``2 E_P`` under this definition. The helper
 ``estimate_sinusoidal_peierls_stress`` requires the convention, line length,
 dislocation count, Burgers-vector magnitude, and migration period explicitly.
+
+
+Dislocation monopoles
+---------------------
+
+The ``B2`` prototype carries the four (110) dislocations of La Rosa et al.,
+Acta Mater. 301 (2025) 121561, Fig. 3, in ``B2.dislocations``:
+
+==================  ==========  ===========  =============================
+Name                Burgers     Line         Notes
+==================  ==========  ===========  =============================
+``edge_001_110``    a[001]      [-110]       compact
+``screw_001_110``   a[001]      [001]        core at a square of columns
+``edge_-111_110``   a[-111]     [-11-2]      can split into a/2[-111] + APB
+``screw_-111_110``  a[-111]     [-111]       can split into a/2[-111] + APB
+==================  ==========  ===========  =============================
+
+:class:`atomdefectkit.dislocation.DislocationMonopole` builds one straight
+dislocation in a cylinder of mobile atoms with a fixed shell held at the
+anisotropic Volterra field (atomman), as in the paper's Appendix A.2. The cell
+has the glide direction along x, the slip-plane normal along y and the line
+along z (periodic). ``partial_separation`` inserts two partials instead of the
+full dislocation, rounded to whole glide periods, so the starting splitting
+can be scanned.
+
+.. code-block:: python
+
+   from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
+
+   mono = DislocationMonopole("NiAl", a0, cij, calc, "edge_-111_110", working_dir="NiAl")
+   # Paper cell (Table A.7): 28 nm mobile radius, ~0.5 M atoms; use a smaller radius for MLIPs.
+   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110"), partial_separation=16.0)
+   mono.relax(fmax=0.01, relax_line_length=True)
+   mono.plot_differential_displacement_map()
+   profile = mono.energy_profile([10, 20, 40, 80])  # E_atm(R), Eq. A.1

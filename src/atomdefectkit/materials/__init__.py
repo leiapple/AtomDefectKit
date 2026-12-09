@@ -15,11 +15,20 @@ from dataclasses import replace
 
 from ase.formula import Formula
 
-from atomdefectkit.materials.b2 import B2, B2_COMPOUNDS, B2_STACKING_FAULTS, build_b2
+from atomdefectkit.materials.b2 import (
+    B2,
+    B2_COMPOUNDS,
+    B2_DISLOCATIONS,
+    B2_STACKING_FAULTS,
+    LA_ROSA_2025_MOBILE_RADIUS_NM,
+    LA_ROSA_2025_MONOPOLE_CELLS,
+    build_b2,
+)
 from atomdefectkit.materials.base import (
     MATERIAL_REGISTRY,
     PROTOTYPE_REGISTRY,
     CrystalPrototype,
+    DislocationGeometry,
     InterstitialSite,
     Material,
     PhononPath,
@@ -47,6 +56,7 @@ from atomdefectkit.materials.bcc import (
 __all__ = [
     "B2",
     "B2_COMPOUNDS",
+    "B2_DISLOCATIONS",
     "B2_STACKING_FAULTS",
     "BCC",
     "BCC_INITIAL_A0",
@@ -58,7 +68,10 @@ __all__ = [
     "MATERIAL_REGISTRY",
     "PROTOTYPE_REGISTRY",
     "CrystalPrototype",
+    "DislocationGeometry",
     "InterstitialSite",
+    "LA_ROSA_2025_MOBILE_RADIUS_NM",
+    "LA_ROSA_2025_MONOPOLE_CELLS",
     "Material",
     "PhononPath",
     "ScrewDislocationGeometry",

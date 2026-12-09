@@ -208,6 +208,87 @@ class ScrewDislocationGeometry:
         return np.array([self.peierls_distance(lattice_constant), 0.0, 0.0])
 
 
+@dataclass(frozen=True)
+class DislocationGeometry:
+    """A straight dislocation of any character, for the monopole builder.
+
+    Vectors are in conventional-cell lattice coordinates. The built cell has
+    the glide direction along x, the slip-plane normal along y and the line
+    along z (periodic).
+
+    Args:
+        burgers: Burgers vector of the full dislocation, e.g. ``(-1, 1, 1)`` for a<-111>.
+        line_direction: Dislocation line direction ``xi``.
+        slip_plane: Slip-plane normal.
+        shift: Rigid shift of the rotated cell, as fractions of its box vectors,
+            that places the core at a chosen site between atom columns.
+        conventional_setting: atomman conventional setting, ``"p"`` for B2.
+        partial_burgers: Burgers vector of one of two identical partials, e.g.
+            ``(-0.5, 0.5, 0.5)``, if the dislocation can split. ``None`` if it cannot.
+        glide_period: Distance between equivalent core sites along the glide
+            direction, in units of ``a0``. Partial separations are rounded to it.
+        name: Label used in output paths, e.g. ``"edge_001_110"``.
+        description: Free text, e.g. the source of the geometry.
+    """
+
+    burgers: tuple[float, float, float]
+    line_direction: tuple[float, float, float]
+    slip_plane: tuple[float, float, float]
+    shift: tuple[float, float, float] = (0.0, 0.25, 0.0)
+    conventional_setting: str = "p"
+    partial_burgers: tuple[float, float, float] | None = None
+    glide_period: float = 1.0
+    name: str = ""
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        for name in ("burgers", "line_direction", "slip_plane", "shift"):
+            object.__setattr__(self, name, _float_triplet(getattr(self, name), name))
+        if self.partial_burgers is not None:
+            object.__setattr__(self, "partial_burgers", _float_triplet(self.partial_burgers, "partial_burgers"))
+        b, xi, n = (np.asarray(v) for v in (self.burgers, self.line_direction, self.slip_plane))
+        if not np.any(b) or not np.any(xi) or not np.any(n):
+            raise ValueError("burgers, line_direction and slip_plane must be non-zero.")
+        if abs(np.dot(b, n)) > 1e-8:
+            raise ValueError("The Burgers vector must lie in the slip plane.")
+        if abs(np.dot(xi, n)) > 1e-8:
+            raise ValueError("The line direction must lie in the slip plane.")
+        if self.partial_burgers is not None:
+            if not np.allclose(2.0 * np.asarray(self.partial_burgers), b):
+                raise ValueError("partial_burgers must be half of burgers (two identical partials).")
+        if not np.isfinite(self.glide_period) or self.glide_period <= 0.0:
+            raise ValueError("glide_period must be a positive finite number.")
+
+    @property
+    def character_angle(self) -> float:
+        """Angle between Burgers vector and line direction in degrees (0 screw, 90 edge)."""
+        b = np.asarray(self.burgers) / np.linalg.norm(self.burgers)
+        xi = np.asarray(self.line_direction) / np.linalg.norm(self.line_direction)
+        return float(np.degrees(np.arccos(np.clip(abs(np.dot(b, xi)), 0.0, 1.0))))
+
+    @property
+    def character(self) -> str:
+        """``"screw"``, ``"edge"`` or ``"mixed"``."""
+        angle = self.character_angle
+        if angle < 1e-6:
+            return "screw"
+        if abs(angle - 90.0) < 1e-6:
+            return "edge"
+        return "mixed"
+
+    @property
+    def can_dissociate(self) -> bool:
+        return self.partial_burgers is not None
+
+    def burgers_magnitude(self, lattice_constant: float) -> float:
+        """Return ``|b|`` in Angstrom."""
+        return float(lattice_constant) * float(np.linalg.norm(self.burgers))
+
+    def glide_distance(self, lattice_constant: float) -> float:
+        """Return the distance between equivalent core sites along the glide direction in Angstrom."""
+        return float(lattice_constant) * self.glide_period
+
+
 @dataclass(frozen=True, repr=False)
 class CrystalPrototype:
     """Everything a defect benchmark needs to know about one crystal structure.
@@ -225,6 +306,7 @@ class CrystalPrototype:
         stacking_faults: Slip systems for generalized stacking-fault curves, keyed by label.
         traction_surfaces: Surfaces for traction-separation curves.
         screw: Screw-dislocation geometry, or ``None`` if not supported.
+        dislocations: Dislocation geometries for the monopole builder, keyed by name.
     """
 
     name: str
@@ -238,9 +320,11 @@ class CrystalPrototype:
     stacking_faults: Mapping[str, SlipSystem] = field(default_factory=dict)
     traction_surfaces: tuple[Miller, ...] = ()
     screw: ScrewDislocationGeometry | None = None
+    dislocations: Mapping[str, DislocationGeometry] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "interstitials", _frozen_mapping(self.interstitials))
+        object.__setattr__(self, "dislocations", _frozen_mapping(self.dislocations))
         object.__setattr__(self, "stacking_faults", _frozen_mapping(self.stacking_faults))
         object.__setattr__(self, "surfaces", tuple(as_integer_triplet(s, "surface") for s in self.surfaces))
         object.__setattr__(
