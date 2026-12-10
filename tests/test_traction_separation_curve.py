@@ -3,12 +3,13 @@ import pytest
 from ase.build import bulk
 
 from atomdefectkit import TractionSeparationCurve, TractionSeparationWorkflow
+from atomdefectkit.results import _integrate_trapezoid
 
 
 def test_traction_separation_curve_reports_peak_and_work_of_separation():
     curve = TractionSeparationCurve.from_arrays(
-        separation=[0.0, 1.0, 2.0],
-        energy=[0.0, 2.0, 1.0],
+        separations=[0.0, 1.0, 2.0],
+        energies=[0.0, 2.0, 1.0],
         area=2.0,
     )
 
@@ -31,3 +32,17 @@ def test_traction_separation_workflow_accepts_any_miller_index():
     workflow = TractionSeparationWorkflow(atoms=atoms, calculator=None, surface_index=[1, 1, 2])
 
     assert workflow.surface_index == (1, 1, 2)
+
+
+def test_integrate_trapezoid_matches_numpy_trapezoid():
+    x = np.array([0.0, 1.0, 2.0])
+    y = np.array([0.0, 2.0, 0.0])
+
+    assert _integrate_trapezoid(y, x) == np.trapezoid(y, x)
+
+
+def test_curve_accepts_old_keyword_names_with_a_warning():
+    with pytest.warns(DeprecationWarning, match="'separation' is deprecated"):
+        curve = TractionSeparationCurve.from_arrays(separation=[0.0, 1.0], energy=[0.0, 1.0])
+    with pytest.warns(DeprecationWarning, match="separation is deprecated"):
+        assert np.allclose(curve.separation, [0.0, 1.0])

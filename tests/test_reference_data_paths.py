@@ -68,7 +68,7 @@ def test_stacking_fault_curve_csv_round_trip_uses_reference_columns(tmp_path):
     loaded = StackingFaultCurve.from_csv(path, label="Model")
 
     assert (tmp_path / "stacking_fault_110.csv").read_text().splitlines()[0] == "reaction_coordinate,energy_J_per_m2"
-    assert np.allclose(loaded.displacements, curve.displacements)
+    assert np.allclose(loaded.reaction_coordinate, curve.reaction_coordinate)
     assert np.allclose(loaded.energies, curve.energies)
     assert loaded.label == "Model"
 

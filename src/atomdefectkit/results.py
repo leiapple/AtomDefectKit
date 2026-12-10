@@ -5,9 +5,19 @@ itself. Results convert to plain dictionaries (``to_dict``) for JSON output, and
 curve-like results read and write CSV files whose names and columns match the
 packaged reference data, so model and DFT data can be compared directly.
 
-Stacking-fault and traction-separation curves live in their own modules as
-:class:`~atomdefectkit.stacking_fault.StackingFaultCurve` and
-:class:`~atomdefectkit.traction_separation.TractionSeparationCurve`.
+Output keys and CSV columns carry their unit as a suffix:
+
+=============  =====================
+Suffix         Unit
+=============  =====================
+``_A``         Angstrom
+``_eV``        eV
+``_meV``       meV
+``_GPa``       GPa
+``_J_per_m2``  J/m^2
+``_THz``       THz
+``_deg``       degrees
+=============  =====================
 """
 
 from __future__ import annotations
@@ -15,12 +25,14 @@ from __future__ import annotations
 import ast
 import json
 import os
-from collections.abc import Mapping
+import warnings
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from atomdefectkit.units import EV_PER_A3_TO_GPA
+from atomdefectkit.units import EV_PER_A3_TO_GPA, GPA_A_TO_J_PER_M2
+from atomdefectkit.utils.deprecation import renamed_kwargs
 
 FORMATION_ENERGY_SUFFIX = "_formation_energy"
 
@@ -33,6 +45,68 @@ def formation_energy_key(name: str) -> str:
 def miller_key(miller) -> str:
     """Return the JSON key for a Miller index, e.g. ``(1, 1, 0) -> "(1, 1, 0)"``."""
     return str(tuple(int(index) for index in miller))
+
+
+def _integrate_trapezoid(y, x) -> float:
+    """Integrate ``y(x)``; ``np.trapz`` is kept for the NumPy 1.26 used by some backends."""
+    if hasattr(np, "trapezoid"):
+        return float(np.trapezoid(y, x))
+    return float(np.trapz(y, x))  # pragma: no cover
+
+
+def write_csv(path, columns: Mapping[str, np.ndarray]) -> str:
+    """Write equal-length columns as CSV with a header row.
+
+    Args:
+        path: Output path.
+        columns: Column name mapped to its values, in output order.
+
+    Returns:
+        str: The saved path.
+    """
+    names = list(columns)
+    data = np.column_stack([np.asarray(columns[name], dtype=float) for name in names])
+    np.savetxt(path, data, delimiter=",", header=",".join(names), comments="", fmt="%.10g")
+    return os.fspath(path)
+
+
+def read_csv(path, names: Sequence[str] | None = None) -> dict[str, np.ndarray]:
+    """Read a numeric CSV written by :func:`write_csv`, with or without a header row.
+
+    Args:
+        path: CSV path.
+        names: Column names to use. Required for files without a header row;
+            for files with one, they replace the names in the file.
+
+    Returns:
+        dict[str, np.ndarray]: Column name mapped to its values.
+
+    Raises:
+        ValueError: If the file has no header and ``names`` is not given, or
+            the number of names does not match the number of columns.
+    """
+    with open(path, encoding="utf-8") as file:
+        first = file.readline().strip()
+    try:
+        float(first.split(",")[0])
+        header = None
+    except ValueError:
+        header = [name.strip() for name in first.split(",")]
+    data = np.atleast_2d(np.loadtxt(path, delimiter=",", skiprows=0 if header is None else 1))
+    names = list(names) if names is not None else header
+    if names is None:
+        raise ValueError(f"{os.fspath(path)} has no header row; pass the column names.")
+    if len(names) != data.shape[1]:
+        raise ValueError(f"Expected {len(names)} columns in {os.fspath(path)}, found {data.shape[1]}.")
+    return {name: data[:, i] for i, name in enumerate(names)}
+
+
+def _deprecated_alias(old: str, new: str):
+    def getter(self):
+        warnings.warn(f"{type(self).__name__}.{old} is deprecated; use .{new}.", DeprecationWarning, stacklevel=2)
+        return getattr(self, new)
+
+    return property(getter, doc=f"Deprecated alias of ``{new}``.")
 
 
 @dataclass
@@ -157,23 +231,211 @@ class PeierlsBarrierResult:
     """Peierls barrier along a normalized reaction coordinate, in meV per dislocation."""
 
     reaction_coordinate: np.ndarray
-    energy_mev: np.ndarray
+    energies_mev: np.ndarray
     label: str | None = None
+
+    #: CSV columns, shared with the packaged reference format.
+    CSV_COLUMNS = ("reaction_coordinate", "energy_meV_per_dislocation")
+
+    energy_mev = _deprecated_alias("energy_mev", "energies_mev")
 
     @property
     def barrier_mev(self) -> float:
-        return float(np.max(self.energy_mev) - np.min(self.energy_mev))
+        """Return the barrier height (maximum minus minimum) in meV per dislocation."""
+        return float(np.max(self.energies_mev) - np.min(self.energies_mev))
 
     def to_csv(self, path) -> str:
-        data = np.column_stack([self.reaction_coordinate, self.energy_mev])
-        np.savetxt(path, data, delimiter=",", header="reaction_coordinate,energy_meV_per_dislocation",
-                   comments="", fmt="%.10g")
-        return os.fspath(path)
+        """Write ``reaction_coordinate,energy_meV_per_dislocation`` columns and return the path."""
+        return write_csv(path, dict(zip(self.CSV_COLUMNS, (self.reaction_coordinate, self.energies_mev), strict=True)))
 
     @classmethod
     def from_csv(cls, path, label=None) -> PeierlsBarrierResult:
-        data = np.genfromtxt(path, delimiter=",", names=True)
+        """Read a CSV written by :meth:`to_csv`."""
+        data = read_csv(path)
         return cls(data["reaction_coordinate"], data["energy_meV_per_dislocation"], label=label)
+
+
+@dataclass
+class StackingFaultCurve:
+    """Generalized stacking-fault curve.
+
+    ``energies`` returned by :class:`~atomdefectkit.stacking_fault.StackingFaultWorkflow`
+    are in J/m^2 relative to the unfaulted slab, with ``area=None``. When ``area``
+    is given, :meth:`normalized_energies` divides by it, for curves stored as
+    total energies.
+    """
+
+    reaction_coordinate: np.ndarray
+    energies: np.ndarray
+    area: float | None = None
+    label: str | None = None
+
+    #: CSV columns, shared with the packaged reference curves.
+    CSV_COLUMNS = ("reaction_coordinate", "energy_J_per_m2")
+
+    displacements = _deprecated_alias("displacements", "reaction_coordinate")
+
+    @classmethod
+    @renamed_kwargs(displacements="reaction_coordinate")
+    def from_arrays(cls, reaction_coordinate, energies, area=None, label=None) -> StackingFaultCurve:
+        """Build a curve from array-like inputs.
+
+        Args:
+            reaction_coordinate: Normalized position along the slip path.
+            energies: Energies at each point.
+            area: Optional interfacial area used for normalization.
+            label: Optional label, e.g. the model name.
+
+        Returns:
+            StackingFaultCurve: Curve backed by NumPy arrays.
+        """
+        return cls(
+            np.asarray(reaction_coordinate, dtype=float), np.asarray(energies, dtype=float), area=area, label=label
+        )
+
+    def to_csv(self, path) -> str:
+        """Write ``reaction_coordinate,energy_J_per_m2`` columns, the packaged reference format."""
+        energies = self.energies / self.area if self.area else self.energies
+        return write_csv(path, dict(zip(self.CSV_COLUMNS, (self.reaction_coordinate, energies), strict=True)))
+
+    @classmethod
+    def from_csv(cls, path, label=None) -> StackingFaultCurve:
+        """Read a two-column CSV (reaction coordinate, energy in J/m^2), with or without a header.
+
+        Reads files written by :meth:`to_csv` and the packaged reference curves.
+        """
+        data = read_csv(path, names=cls.CSV_COLUMNS)
+        return cls.from_arrays(*(data[name] for name in cls.CSV_COLUMNS), label=label)
+
+    def normalized_energies(self) -> np.ndarray:
+        """Return the energies shifted so the minimum is zero, divided by ``area`` if it is set."""
+        values = self.energies - np.min(self.energies)
+        if self.area is not None:
+            return values / self.area
+        return values
+
+    def unstable_fault_energy(self) -> float:
+        """Return the maximum of :meth:`normalized_energies`."""
+        return float(np.max(self.normalized_energies()))
+
+    def intrinsic_fault_energy(self) -> float:
+        """Return the minimum of :meth:`normalized_energies` away from the two endpoints."""
+        energies = self.normalized_energies()
+        if len(energies) < 3:
+            return float(np.min(energies))
+        return float(np.min(energies[1:-1]))
+
+
+@dataclass
+class TractionSeparationCurve:
+    """Energy against separation for a cohesive opening path."""
+
+    separations: np.ndarray
+    energies: np.ndarray
+    area: float | None = None
+
+    separation = _deprecated_alias("separation", "separations")
+    energy = _deprecated_alias("energy", "energies")
+
+    @classmethod
+    @renamed_kwargs(separation="separations", energy="energies")
+    def from_arrays(cls, separations, energies, area=None) -> TractionSeparationCurve:
+        """Build a curve from array-like separations (Angstrom), energies (eV) and an optional area."""
+        return cls(np.asarray(separations, dtype=float), np.asarray(energies, dtype=float), area=area)
+
+    def traction(self) -> np.ndarray:
+        """Return ``dE/d(separation)`` by finite differences, in eV/Angstrom (not divided by area)."""
+        return np.gradient(self.energies, self.separations)
+
+    def peak_traction(self) -> float:
+        """Return the maximum of :meth:`traction`."""
+        return float(np.max(self.traction()))
+
+    def work_of_separation(self) -> float:
+        """Return ``max(E - min(E))``, divided by ``area`` if it is set."""
+        values = self.energies - np.min(self.energies)
+        if self.area is not None:
+            values = values / self.area
+        return float(np.max(values))
+
+
+@dataclass
+class TractionSeparationResult:
+    """Pure-slab traction-separation scan.
+
+    Attributes:
+        separations: Imposed gap openings in Angstrom.
+        energies: Total energies at each opening in eV.
+        area: In-plane cross-section in Angstrom^2.
+        midpoint_separations: Separations at which tractions are given, in
+            Angstrom, starting with 0.
+        tractions: Normal tractions in GPa, starting with 0.
+        label: Optional label, e.g. the model name.
+    """
+
+    separations: np.ndarray
+    energies: np.ndarray
+    area: float
+    midpoint_separations: np.ndarray
+    tractions: np.ndarray
+    label: str | None = None
+
+    #: CSV columns, shared with the packaged reference curves.
+    CSV_COLUMNS = ("separation", "traction")
+
+    @property
+    def sigma_max_gpa(self) -> float:
+        """Return the peak traction in GPa."""
+        return float(np.max(self.tractions))
+
+    @property
+    def surface_energy_j_per_m2(self) -> float:
+        """Return the surface energy from the traction integral, halved for the two surfaces, in J/m^2."""
+        return _integrate_trapezoid(self.tractions, self.midpoint_separations) * GPA_A_TO_J_PER_M2 / 2.0
+
+    @property
+    def curve(self) -> TractionSeparationCurve:
+        """Return the energy-separation curve."""
+        return TractionSeparationCurve.from_arrays(self.separations, self.energies, area=self.area)
+
+    def to_dict(self) -> dict:
+        """Return the scan with unit-suffixed keys."""
+        return {
+            "separation_A": self.midpoint_separations,
+            "traction_GPa": self.tractions,
+            "sigma_max_GPa": self.sigma_max_gpa,
+            "surface_energy_J_per_m2": self.surface_energy_j_per_m2,
+        }
+
+    def to_csv(self, path) -> str:
+        """Write ``separation,traction`` columns (Angstrom, GPa), the packaged reference format."""
+        return write_csv(path, dict(zip(self.CSV_COLUMNS, (self.midpoint_separations, self.tractions), strict=True)))
+
+    _LEGACY_KEYS = {
+        "separation": "separations",
+        "energy": "energies",
+        "midpoint_separation": "midpoint_separations",
+        "traction": "tractions",
+        "curve": "curve",
+        "sigma_max_GPa": "sigma_max_gpa",
+        "surface_energy_J_m2": "surface_energy_j_per_m2",
+    }
+
+    def __getitem__(self, key):
+        """Deprecated dictionary access, e.g. ``result["traction"]``; use the attributes."""
+        if key == "area":
+            value = np.full(len(self.separations), self.area)
+        elif key in self._LEGACY_KEYS:
+            value = getattr(self, self._LEGACY_KEYS[key])
+        else:
+            raise KeyError(key)
+        warnings.warn(
+            "Dictionary access to traction-separation results is deprecated; use the attributes, "
+            f"e.g. .{self._LEGACY_KEYS.get(key, 'area')}.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return value
 
 
 def basic_properties_dict(
@@ -210,16 +472,35 @@ def load_basic_properties(data_or_path) -> dict:
     return data
 
 
-def _to_jsonable(value):
+#: Marker for values that :func:`to_jsonable` drops with ``drop_unknown=True``.
+_DROP = object()
+
+
+def to_jsonable(value, drop_unknown: bool = False):
+    """Return ``value`` with NumPy arrays and scalars converted to plain Python.
+
+    Args:
+        value: Nested mappings, sequences, NumPy values, paths and scalars.
+        drop_unknown: Leave out values that cannot be converted (e.g. ``Atoms``
+            or workflow objects) instead of passing them through unchanged.
+
+    Returns:
+        The converted value.
+    """
     if isinstance(value, Mapping):
-        return {str(key): _to_jsonable(item) for key, item in value.items()}
+        items = {str(key): to_jsonable(item, drop_unknown) for key, item in value.items()}
+        return {key: item for key, item in items.items() if item is not _DROP}
     if isinstance(value, (list, tuple)):
-        return [_to_jsonable(item) for item in value]
+        return [item for item in (to_jsonable(v, drop_unknown) for v in value) if item is not _DROP]
     if isinstance(value, np.ndarray):
         return value.tolist()
     if isinstance(value, np.generic):
         return value.item()
-    return value
+    if isinstance(value, os.PathLike):
+        return os.fspath(value)
+    if not drop_unknown or value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    return _DROP
 
 
 def write_json(path, data) -> str:
@@ -227,11 +508,12 @@ def write_json(path, data) -> str:
     path = os.fspath(path)
     tmp_path = f"{path}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as file:
-        json.dump(_to_jsonable(data), file, indent=4)
+        json.dump(to_jsonable(data), file, indent=4)
     os.replace(tmp_path, path)
     return path
 
 
 def read_json(path) -> dict:
+    """Read a JSON file."""
     with open(path, encoding="utf-8") as file:
         return json.load(file)

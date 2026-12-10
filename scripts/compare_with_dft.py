@@ -34,12 +34,12 @@ import numpy as np
 
 from atomdefectkit import plotting
 from atomdefectkit.data import reference_file
-from atomdefectkit.results import PeierlsBarrierResult, load_basic_properties, miller_key
-from atomdefectkit.stacking_fault import StackingFaultCurve
+from atomdefectkit.neb import DISLOCATIONS_PER_DIPOLE
+from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve, load_basic_properties, miller_key, read_csv
 from atomdefectkit.units import EV_TO_MEV
 
 #: The packaged Peierls barriers are VASP NEB energies of a dipole cell (two dislocations).
-REFERENCE_DISLOCATIONS_PER_CELL = 2
+REFERENCE_DISLOCATIONS_PER_CELL = DISLOCATIONS_PER_DIPOLE
 
 
 # ----------------------------------------------------------------------
@@ -77,8 +77,9 @@ def find_reference(material: str | None, reference_dir: Path | None, kind: str, 
 
 
 def read_traction(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    data = np.genfromtxt(path, delimiter=",", names=True)
-    return np.atleast_1d(data["separation"]), np.atleast_1d(data["traction"])
+    """Read a ``separation,traction`` CSV (Angstrom, GPa)."""
+    data = read_csv(path)
+    return data["separation"], data["traction"]
 
 
 def read_barrier(path: Path, label=None) -> PeierlsBarrierResult:

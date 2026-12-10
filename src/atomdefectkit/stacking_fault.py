@@ -1,110 +1,21 @@
-"""Generalized stacking-fault workflows and helpers."""
+"""Generalized stacking-fault workflow.
+
+The returned curves are :class:`~atomdefectkit.results.StackingFaultCurve` objects.
+"""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 
 import numpy as np
 from ase.build.tools import cut, rotate
 from ase.constraints import FixedLine, FixedPlane
 from ase.io import write
 
+from atomdefectkit.results import StackingFaultCurve
 from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
-
-#: CSV header shared with the packaged reference curves (energies in J/m^2).
-CSV_HEADER = "reaction_coordinate,energy_J_per_m2"
-
-
-def _header_rows(path) -> int:
-    """Return 1 if the first line of ``path`` is a text header, else 0."""
-    with open(path, encoding="utf-8") as file:
-        first = file.readline().split(",")[0].strip()
-    try:
-        float(first)
-    except ValueError:
-        return 1
-    return 0
-
-
-@dataclass
-class StackingFaultCurve:
-    """Generalized stacking-fault curve.
-
-    ``energies`` returned by :class:`~atomdefectkit.stacking_fault.StackingFaultWorkflow` are in J/m^2 relative
-    to the unfaulted slab, with ``area=None``. When ``area`` is given,
-    :meth:`normalized_energies` divides by it, for curves stored as total energies.
-    """
-
-    displacements: np.ndarray
-    energies: np.ndarray
-    area: float | None = None
-    label: str | None = None
-
-    @classmethod
-    def from_arrays(cls, displacements, energies, area=None, label=None):
-        """Build a ``StackingFaultCurve`` from array-like inputs.
-
-        Args:
-            displacements: Reaction-coordinate values for the stacking-fault path.
-            energies: Energy values associated with ``displacements``.
-            area: Optional interfacial area used for normalization.
-            label: Optional label, e.g. the model name.
-
-        Returns:
-            StackingFaultCurve: Curve object with NumPy-backed arrays.
-        """
-        return cls(
-            np.asarray(displacements, dtype=float), np.asarray(energies, dtype=float), area=area, label=label
-        )
-
-    def to_csv(self, path) -> str:
-        """Write ``reaction_coordinate,energy_J_per_m2`` columns, the packaged reference format."""
-        energies = self.energies / self.area if self.area else self.energies
-        data = np.column_stack([self.displacements, energies])
-        np.savetxt(path, data, delimiter=",", header=CSV_HEADER, comments="", fmt="%.10g")
-        return os.fspath(path)
-
-    @classmethod
-    def from_csv(cls, path, label=None) -> StackingFaultCurve:
-        """Read a two-column CSV (reaction coordinate, energy in J/m^2), with or without a header.
-
-        Reads files written by :meth:`to_csv` and the packaged reference curves.
-        """
-        data = np.loadtxt(path, delimiter=",", skiprows=_header_rows(path))
-        return cls.from_arrays(data[:, 0], data[:, 1], label=label)
-
-    def normalized_energies(self):
-        """Shift energies so the minimum value is zero, optionally normalizing by area.
-
-        Returns:
-            np.ndarray: Normalized energy values.
-        """
-        values = self.energies - np.min(self.energies)
-        if self.area is not None:
-            return values / self.area
-        return values
-
-    def unstable_fault_energy(self):
-        """Return the unstable stacking-fault energy along the path.
-
-        Returns:
-            float: Maximum normalized stacking-fault energy.
-        """
-        return float(np.max(self.normalized_energies()))
-
-    def intrinsic_fault_energy(self):
-        """Return the intrinsic stacking-fault energy estimate from the path.
-
-        Returns:
-            float: Minimum normalized energy away from the two endpoints.
-        """
-        energies = self.normalized_energies()
-        if len(energies) < 3:
-            return float(np.min(energies))
-        return float(np.min(energies[1:-1]))
 
 
 class StackingFaultWorkflow(CalculatorWorkflow):
@@ -316,3 +227,6 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         coords = np.linspace(0, 1, len(energies))
 
         return StackingFaultCurve.from_arrays(coords, energies, label=self.info)
+
+
+__all__ = ["StackingFaultCurve", "StackingFaultWorkflow"]

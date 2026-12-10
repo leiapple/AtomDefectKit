@@ -66,7 +66,7 @@ def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(t
     curve = workflow.calculate(**kwargs)
 
     assert curve.label == "EMT"
-    assert np.allclose(curve.displacements, [0.0, 0.5, 1.0])
+    assert np.allclose(curve.reaction_coordinate, [0.0, 0.5, 1.0])
     assert curve.energies[0] == 0.0
     assert not list(tmp_path.glob("*.out")) and not list(tmp_path.glob("*.png")) and not list(tmp_path.glob("*.txt"))
 
@@ -81,14 +81,16 @@ def test_pure_traction_separation_runs(tmp_path):
         vacuum_values=np.linspace(0.0, 4.0, 9), write_xyz=False, cell_optimizer="FIRE"
     )
 
-    assert results["sigma_max_GPa"] > 0.0
-    assert results["surface_energy_J_m2"] > 0.0
-    assert len(results["traction"]) == 9
+    assert results.sigma_max_gpa > 0.0
+    assert results.surface_energy_j_per_m2 > 0.0
+    assert len(results.tractions) == 9
+    with pytest.warns(DeprecationWarning, match="Dictionary access"):
+        assert np.array_equal(results["traction"], results.tractions)
 
     csv_path = workflow.save_pure_separation(results, tmp_path / "traction_separation_100.csv")
     figure = workflow.plot_pure_separation(results)
     data = np.genfromtxt(csv_path, delimiter=",", names=True)
-    assert np.allclose(data["traction"], results["traction"])
+    assert np.allclose(data["traction"], results.tractions)
     assert figure.endswith("pure_traction_separation.png")
 
 

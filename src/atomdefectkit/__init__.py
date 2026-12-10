@@ -24,14 +24,14 @@ from atomdefectkit.results import (
     PeierlsBarrierResult,
     PhononResult,
     PointDefectResult,
+    StackingFaultCurve,
     SurfaceEnergyResult,
-)
-from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
-from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
-from atomdefectkit.traction_separation import (
     TractionSeparationCurve,
-    TractionSeparationWorkflow,
+    TractionSeparationResult,
 )
+from atomdefectkit.stacking_fault import StackingFaultWorkflow
+from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
+from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 __all__ = [
     "B2Crystal",
@@ -53,6 +53,7 @@ __all__ = [
     "SurfaceEnergyResult",
     "StackingFaultWorkflow",
     "TractionSeparationCurve",
+    "TractionSeparationResult",
     "TractionSeparationWorkflow",
     "available_materials",
     "available_model_metadata",

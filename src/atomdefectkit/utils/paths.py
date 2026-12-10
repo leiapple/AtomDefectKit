@@ -38,6 +38,12 @@ def working_path(working_dir, *parts) -> str:
     return path
 
 
+def safe_label(label: str) -> str:
+    """Return ``label`` as a file-name fragment, e.g. ``"{1-10}<111>" -> "1-10_111"``."""
+    fragment = "".join(c if c.isalnum() or c == "-" else "_" for c in str(label))
+    return "_".join(part for part in fragment.split("_") if part)
+
+
 class WorkingDirectoryMixin:
     """Mixin providing consistent working-directory setup and path helpers."""
 

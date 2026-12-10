@@ -37,7 +37,6 @@ command line.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Iterable, Mapping
 
 import numpy as np
@@ -46,7 +45,7 @@ from atomdefectkit import bulk, phonons, plotting, point_defects, surfaces
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.data import miller_label
 from atomdefectkit.materials import Material, resolve_material
-from atomdefectkit.results import basic_properties_dict, write_json
+from atomdefectkit.results import basic_properties_dict, to_jsonable, write_json
 from atomdefectkit.steps import (
     BenchmarkContext,
     available_steps,
@@ -55,6 +54,7 @@ from atomdefectkit.steps import (
     resolve_steps,
 )
 from atomdefectkit.steps import step_options as merge_step_options
+from atomdefectkit.utils.paths import safe_label
 from atomdefectkit.utils.progress import progress
 
 logger = logging.getLogger(__name__)
@@ -62,12 +62,6 @@ logger = logging.getLogger(__name__)
 #: Default sliding increments per stacking-fault label.
 DEFAULT_SF_NUM_STEPS = {"110": 20, "112": 40}
 DEFAULT_SF_LAYERS = 24
-
-
-def safe_label(label: str) -> str:
-    """Return ``label`` as a file-name fragment, e.g. ``"{1-10}<111>" -> "1-10_111"``."""
-    fragment = "".join(c if c.isalnum() or c == "-" else "_" for c in str(label))
-    return "_".join(part for part in fragment.split("_") if part)
 
 
 def _skipped(reason: str) -> dict:
@@ -228,7 +222,7 @@ def stacking_fault_step(ctx: BenchmarkContext) -> dict:
             "plane": list(slip.plane),
             "direction": list(slip.direction),
             "unstable_fault_energy_J_per_m2": curve.unstable_fault_energy(),
-            "reaction_coordinate": curve.displacements,
+            "reaction_coordinate": curve.reaction_coordinate,
             "energies_J_per_m2": curve.energies,
         }
         if ctx.plot:
@@ -274,17 +268,11 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
             cell_optimizer=options["cell_optimizer"],
         )
         name = f"traction_separation_{hkl}"
-        workflow.save_pure_separation(results, ctx.path(f"{name}.csv"))
-        output[hkl] = {
-            "file": f"{name}.csv",
-            "sigma_max_GPa": results["sigma_max_GPa"],
-            "surface_energy_J_m2": results["surface_energy_J_m2"],
-            "separation": results["midpoint_separation"],
-            "traction_GPa": results["traction"],
-        }
+        results.to_csv(ctx.path(f"{name}.csv"))
+        output[hkl] = {"file": f"{name}.csv", **results.to_dict()}
         if ctx.plot:
             plotting.plot_traction_separation(
-                (results["midpoint_separation"], results["traction"]),
+                (results.midpoint_separations, results.tractions),
                 ctx.figure_path(f"{name}.png"),
                 title=f"{ctx.material.id} ({hkl}) ({ctx.label})",
             )
@@ -360,7 +348,7 @@ def screw_step(ctx: BenchmarkContext) -> dict:
         "core_trajectory_file": "core_trajectory.csv",
         "barrier_meV": barrier.barrier_mev,
         "reaction_coordinate": barrier.reaction_coordinate,
-        "energy_meV_per_dislocation": barrier.energy_mev,
+        "energy_meV_per_dislocation": barrier.energies_mev,
         "core_trajectory_angle_deg": profile.attrs["angle_deg"],
     }
     if ctx.plot:
@@ -376,27 +364,6 @@ def screw_step(ctx: BenchmarkContext) -> dict:
 # ----------------------------------------------------------------------
 # Runner
 # ----------------------------------------------------------------------
-
-
-_DROP = object()
-
-
-def _summary(value):
-    """Return the JSON-serializable part of a step result; other values (Atoms, workflows) are dropped."""
-    if isinstance(value, Mapping):
-        items = {str(key): _summary(item) for key, item in value.items()}
-        return {key: item for key, item in items.items() if item is not _DROP}
-    if isinstance(value, (list, tuple)):
-        return [item for item in (_summary(v) for v in value) if item is not _DROP]
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, os.PathLike):
-        return os.fspath(value)
-    return _DROP
 
 
 def run_benchmark(
@@ -448,7 +415,7 @@ def run_benchmark(
         "species": list(material.species),
         "label": label,
         "steps": order,
-        "step_options": _summary(options),
+        "step_options": to_jsonable(options),
         "results": {},
     }
     results_path = ctx.path("results.json")
@@ -456,7 +423,7 @@ def run_benchmark(
         progress(f"Running step: {name}")
         ctx.options = options[name]
         ctx.results[name] = get_step(name).function(ctx) or {}
-        summary["results"][name] = _summary(ctx.results[name])
+        summary["results"][name] = to_jsonable(ctx.results[name], drop_unknown=True)
         write_json(results_path, summary)
 
     progress(f"{label} benchmark for {material.id} complete; results in {results_path}")
@@ -465,5 +432,4 @@ def run_benchmark(
 
 __all__ = [
     "run_benchmark",
-    "safe_label",
 ]

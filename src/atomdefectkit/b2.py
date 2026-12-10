@@ -16,9 +16,9 @@ from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.materials import B2, Material, SlipSystem
 from atomdefectkit.neb import PeierlsBarrier
-from atomdefectkit.results import PeierlsBarrierResult
-from atomdefectkit.stacking_fault import StackingFaultCurve
+from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve
 from atomdefectkit.units import EV_PER_A3_TO_GPA, J_TO_MJ
+from atomdefectkit.utils.paths import safe_label
 
 
 @dataclass(frozen=True)
@@ -217,15 +217,11 @@ class B2Workflow:
                           normal / np.linalg.norm(normal)])
         initial_shift = basis @ (a0 * initial_translation)
         label = slip_system.name or "B2"
-        directory_label = "".join(
-            character if character.isalnum() or character in "-_" else "_"
-            for character in label
-        )
         workflow = self.properties.create_stacking_fault_workflow(
             atoms=bulk,
             formula=self.crystal.formula,
             info=label,
-            working_dir=self.working_dir / "gamma_lines" / directory_label,
+            working_dir=self.working_dir / "gamma_lines" / safe_label(label),
         )
         return workflow.calculate(
             a=slip_system.direction,

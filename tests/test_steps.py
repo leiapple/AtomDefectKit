@@ -4,8 +4,9 @@ import pytest
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties, register_step
-from atomdefectkit.benchmarks import run_benchmark, safe_label
+from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.steps import STEP_REGISTRY, get_step, resolve_steps, step_options
+from atomdefectkit.utils.paths import safe_label
 
 
 @pytest.fixture

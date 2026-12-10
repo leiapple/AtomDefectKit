@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
-
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,67 +12,15 @@ from matplotlib.colors import Normalize
 from atomdefectkit import plotting
 from atomdefectkit.materials.base import as_integer_triplet
 from atomdefectkit.materials.bcc import BCC_SURFACE_H_SITES
+from atomdefectkit.results import (
+    TractionSeparationCurve,
+    TractionSeparationResult,
+    _integrate_trapezoid,
+)
 from atomdefectkit.units import EV_PER_A3_TO_GPA, GPA_A_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 from atomdefectkit.utils.slabs import build_repeated_slab, build_surface_slab
-
-
-def _integrate_trapezoid(y, x):
-    """Integrate with the NumPy 2.x name while keeping old NumPy compatibility."""
-    if hasattr(np, "trapezoid"):
-        return np.trapezoid(y, x)
-    return np.trapz(y, x)
-
-
-@dataclass
-class TractionSeparationCurve:
-    """Container for cohesive traction-separation relations."""
-
-    separation: np.ndarray
-    energy: np.ndarray
-    area: float | None = None
-
-    @classmethod
-    def from_arrays(cls, separation, energy, area=None):
-        """Build a ``TractionSeparationCurve`` from array-like inputs.
-
-        Args:
-            separation: Separation distances along the opening path.
-            energy: Energies associated with ``separation``.
-            area: Optional interfacial area used for normalization.
-
-        Returns:
-            TractionSeparationCurve: Curve object backed by NumPy arrays.
-        """
-        return cls(np.asarray(separation, dtype=float), np.asarray(energy, dtype=float), area=area)
-
-    def traction(self):
-        """Differentiate the energy curve with respect to separation.
-
-        Returns:
-            np.ndarray: Traction values computed by finite differences.
-        """
-        return np.gradient(self.energy, self.separation)
-
-    def peak_traction(self):
-        """Return the maximum traction on the curve.
-
-        Returns:
-            float: Peak cohesive traction.
-        """
-        return float(np.max(self.traction()))
-
-    def work_of_separation(self):
-        """Return the work of separation derived from the energy curve.
-
-        Returns:
-            float: Maximum shifted energy, optionally normalized by area.
-        """
-        values = self.energy - np.min(self.energy)
-        if self.area is not None:
-            values = values / self.area
-        return float(np.max(values))
 
 
 class TractionSeparationWorkflow(CalculatorWorkflow):
@@ -396,8 +341,8 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             cell_optimizer: ``UnitCellFilter`` optimizer label for the base relaxation.
 
         Returns:
-            dict: Separation distances, energies, areas, midpoint tractions,
-            and derived cohesive metrics for the pure slab.
+            TractionSeparationResult: Energies, midpoint tractions (GPa), peak
+            traction and the surface energy from the traction integral.
         """
         slab = self.build_slab()
         base = self.relax_base_structure(
@@ -413,19 +358,13 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             write_xyz=write_xyz,
         )
         mid_seps, tractions = self._compute_traction_curve(seps, energies, areas)
-        mid_seps = np.insert(mid_seps, 0, 0.0)
-        tractions = np.insert(tractions, 0, 0.0)
-
-        return {
-            "separation": seps,
-            "energy": energies,
-            "area": areas,
-            "midpoint_separation": mid_seps,
-            "traction": tractions,
-            "curve": TractionSeparationCurve.from_arrays(seps, energies, area=float(np.mean(areas))),
-            "surface_energy_J_m2": float(_integrate_trapezoid(tractions, mid_seps) * GPA_A_TO_J_PER_M2 / 2.0),
-            "sigma_max_GPa": float(np.max(tractions)),
-        }
+        return TractionSeparationResult(
+            separations=seps,
+            energies=energies,
+            area=float(areas[0]),
+            midpoint_separations=np.insert(mid_seps, 0, 0.0),
+            tractions=np.insert(tractions, 0, 0.0),
+        )
 
     def run_h_separation(
         self,
@@ -628,40 +567,38 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         plt.close(fig)
 
     @staticmethod
-    def save_pure_separation(results, path) -> str:
+    def save_pure_separation(results: TractionSeparationResult, path) -> str:
         """Write the midpoint traction curve as ``separation,traction`` CSV (Angstrom, GPa).
 
         The columns match the packaged reference files.
 
         Args:
-            results: Results dictionary returned by ``run_pure_separation``.
+            results: Result returned by :meth:`run_pure_separation`.
             path: Output CSV path.
 
         Returns:
             str: The saved path.
         """
-        data = np.column_stack([results["midpoint_separation"], results["traction"]])
-        np.savetxt(path, data, delimiter=",", header="separation,traction", comments="", fmt="%.10g")
-        return os.fspath(path)
+        return results.to_csv(path)
 
-    def plot_pure_separation(self, results, save_name="pure_traction_separation.png", label=None) -> str:
-        """Plot stress versus separation for a pure-metal traction-separation run.
+    def plot_pure_separation(
+        self, results: TractionSeparationResult, save_name="pure_traction_separation.png", label=None
+    ) -> str:
+        """Plot traction against separation for a pure-slab run.
 
         To overlay other curves, such as reference data, call
         :func:`atomdefectkit.plotting.plot_traction_separation` with a mapping.
 
         Args:
-            results: Results dictionary returned by ``run_pure_separation``.
-            save_name: Output figure name saved inside ``working_dir``.
+            results: Result returned by :meth:`run_pure_separation`.
+            save_name: Output figure name inside ``working_dir``.
             label: Optional legend label.
 
         Returns:
             str: Path to the saved figure.
         """
-        curve = (np.asarray(results["midpoint_separation"]), np.asarray(results["traction"]))
-        return plotting.plot_traction_separation(
-            {label: curve} if label else curve, self.path(save_name)
-        )
+        curve = (results.midpoint_separations, results.tractions)
+        return plotting.plot_traction_separation({label: curve} if label else curve, self.path(save_name))
 
     def plot_h_separation(self, results, save_name="h_traction_separation.png") -> str:
         """Plot stress versus separation for H-decorated traction-separation runs.
@@ -678,3 +615,6 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             for nH in results["nH_sorted"]
         }
         return plotting.plot_traction_separation(curves, self.path(save_name), title="Traction-Separation Curves")
+
+
+__all__ = ["TractionSeparationCurve", "TractionSeparationResult", "TractionSeparationWorkflow"]
