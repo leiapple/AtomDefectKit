@@ -1,9 +1,16 @@
 """Run the ordered-B2 GRACE workflow: EOS, elastic constants, gamma lines and an optional Peierls barrier.
 
-Gamma lines are in J/m^2 (``gamma_lines/b2_gamma_lines.csv`` in mJ/m^2). The
-same gamma lines also run through the generic benchmark::
+Gamma lines are in J/m^2 (``gamma_lines/b2_gamma_lines.csv``). The bulk and
+gamma-line part is also covered by the generic benchmark,
+``atomdefectkit --model grace --material NiAl --steps basic,stacking_fault``;
+this script adds the Peierls barrier from supplied NEB endpoints.
 
-    run_benchmark(workflow, B2Crystal(("Ni", "Al"), 2.88).to_material(), steps=["stacking_fault"])
+Examples::
+
+    uv run --extra grace python scripts/run_b2_grace.py --material NiAl
+    uv run --extra grace python scripts/run_b2_grace.py --material CuZn --initial-a0 2.95
+    uv run --extra grace python scripts/run_b2_grace.py --material NiAl --skip-gamma \\
+        --peierls-initial initial.xyz --peierls-final final.xyz --dislocation-count 2
 """
 
 from __future__ import annotations
@@ -16,35 +23,54 @@ import numpy as np
 from ase.io import read
 
 from atomdefectkit.b2 import B2Crystal, B2Workflow
-from atomdefectkit.materials import B2
+from atomdefectkit.materials import B2, resolve_material
 
 
-def parse_args():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("species_a", help="Corner-sublattice species, e.g. Ni")
-    parser.add_argument("species_b", help="Body-center-sublattice species, e.g. Al")
-    parser.add_argument("--a0", type=float, required=True, help="Initial lattice constant in A")
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("species", nargs="*", help="Deprecated: corner and body-centre species, e.g. Ni Al.")
+    parser.add_argument(
+        "--material",
+        default=None,
+        help="B2 compound, corner species first, e.g. NiAl. Registered: NiAl, CoTi, FeAl.",
+    )
+    parser.add_argument(
+        "--initial-a0",
+        "--a0",
+        dest="initial_a0",
+        type=float,
+        default=None,
+        help="Initial lattice constant in Angstrom; required for unregistered compounds.",
+    )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
-    parser.add_argument("--working-dir", default=None)
+    parser.add_argument("--output-dir", "--working-dir", dest="output_dir", default=None)
     parser.add_argument("--skip-gamma", action="store_true")
     parser.add_argument("--model-name", default="GRACE-1L-OMAT", help="Exact GRACE foundation-model name")
     parser.add_argument("--peierls-initial", help="Relaxed initial dislocation endpoint")
     parser.add_argument("--peierls-final", help="Relaxed final dislocation endpoint")
-    parser.add_argument("--neb-replicas", type=int, default=11)
+    parser.add_argument("--n-images", "--neb-replicas", dest="n_images", type=int, default=11)
     parser.add_argument(
         "--dislocation-count",
         type=int,
         help="Number of equivalent dislocations represented by the NEB cell",
     )
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.species:
+        if len(args.species) != 2 or args.material:
+            parser.error("give --material NiAl (or, deprecated, exactly two species)")
+        args.material = "".join(args.species)
+    if not args.material:
+        parser.error("--material is required")
+    return args
 
 
-def main():
-    args = parse_args()
-    formula = f"{args.species_a}{args.species_b}"
-    working_dir = Path(args.working_dir or f"B2_{formula}_grace")
+def main(argv=None):
+    args = parse_args(argv)
+    material = resolve_material(args.material, args.initial_a0, structure="b2")
+    formula = material.formula
+    working_dir = Path(args.output_dir or f"B2_{formula}_grace")
     workflow = B2Workflow(
-        B2Crystal((args.species_a, args.species_b), args.a0),
+        B2Crystal(material.species, material.initial_a0),
         model_name="grace",
         model_parameters={"model_name": args.model_name},
         device=args.device,
@@ -81,7 +107,7 @@ def main():
             read(args.peierls_initial),
             read(args.peierls_final),
             label="GRACE",
-            n_images=args.neb_replicas,
+            n_images=args.n_images,
             dislocation_count=args.dislocation_count,
         )
         peierls.run_neb()

@@ -19,6 +19,9 @@ from matscipy.calculators.eam.io import read_eam
 
 from atomdefectkit import BasicProperties
 
+#: Uses the packaged W/NiAl EAM potentials; deselect with ``-m "not eam"``.
+pytestmark = pytest.mark.eam
+
 POTENTIAL = Path(__file__).parent / "data" / "w_eam4.fs"
 
 

@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from ase import Atoms
 from ase.build import bulk
 
 from atomdefectkit import TractionSeparationCurve, TractionSeparationWorkflow
@@ -74,3 +75,15 @@ def test_curve_accepts_old_keyword_names_with_a_warning():
         curve = TractionSeparationCurve.from_arrays(separation=[0.0, 1.0], energy=[0.0, 1.0])
     with pytest.warns(DeprecationWarning, match="separation is deprecated"):
         assert np.allclose(curve.separation, [0.0, 1.0])
+
+
+def test_traction_separation_adsorbate_is_configurable(tmp_path):
+    slab = Atoms("W2", positions=[[0, 0, 1.0], [0, 0, 5.0]], cell=[3, 3, 6], pbc=True)
+    workflow = TractionSeparationWorkflow(slab, None, adsorbate="O", working_dir=tmp_path)
+    sites = [{"pos": np.array([0.0, 0.0, 2.0])}, {"pos": np.array([0.0, 0.0, 4.0])}]
+
+    decorated = workflow.add_adsorbates(slab, 2, sites[:1], sites[1:])
+
+    assert decorated.get_chemical_symbols().count("O") == 2
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6) == (0, 0)

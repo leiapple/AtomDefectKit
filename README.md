@@ -45,7 +45,7 @@ scripts/
   run_benchmark.py        # command-line benchmark driver for any backend
   compare_with_dft.py     # post-processing: overlay a benchmark run on DFT data
   run_b2_dislocations.py  # La Rosa 2025 B2 edge/screw monopoles with an EAM potential
-  slurm_run_model_test.sh # SLURM template
+  slurm_run_benchmark.sh # SLURM template
 ```
 
 ### Materials and crystal structures
@@ -303,10 +303,10 @@ The repository includes a SLURM template for model test workflows:
 
 ```bash
 # Five-element UPET run: V, Nb, Ta, Mo, W
-sbatch --export=ALL,MODEL=upet scripts/slurm_run_model_test.sh
+sbatch --export=ALL,MODEL=upet scripts/slurm_run_benchmark.sh
 
 # Single-element MACE run
-sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_model_test.sh
+sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_benchmark.sh
 ```
 
 Set `PROJECT_DIR=/path/to/AtomDefectKit` in `--export` if you submit the job

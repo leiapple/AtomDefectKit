@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=adk-model-test
+#SBATCH --job-name=adk-benchmark
 #SBATCH --output=slurm-%x-%j.out
 #SBATCH --error=slurm-%x-%j.err
 #SBATCH --time=2:00:00
@@ -30,4 +30,4 @@ echo "Virtual environment: $UV_PROJECT_ENVIRONMENT"
 
 uv python install 3.11
 uv sync --extra "$MODEL"
-uv run --extra "$MODEL" python "$PROJECT_DIR/scripts/run_benchmark.py" --model "$MODEL" --element "$ELEMENTS"
+uv run --extra "$MODEL" python "$PROJECT_DIR/scripts/run_benchmark.py" --model "$MODEL" --material "$ELEMENTS"

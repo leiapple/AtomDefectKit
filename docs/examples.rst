@@ -52,14 +52,14 @@ Running from outside the repository
 SLURM usage
 -----------
 
-The repository includes ``scripts/slurm_run_model_test.sh`` as a starting point
+The repository includes ``scripts/slurm_run_benchmark.sh`` as a starting point
 for cluster submission. ``MODEL`` and ``ELEMENTS`` select the run:
 
 .. code-block:: bash
 
-   sbatch --export=ALL,MODEL=upet scripts/slurm_run_model_test.sh
+   sbatch --export=ALL,MODEL=upet scripts/slurm_run_benchmark.sh
 
-   sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_model_test.sh
+   sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_benchmark.sh
 
 Documentation-local example
 ---------------------------
