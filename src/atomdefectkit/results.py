@@ -203,20 +203,23 @@ class PhononResult:
     """Phonon band structure along a high-symmetry path.
 
     ``distances`` and ``frequencies`` (THz) are lists with one array per path
-    segment, as returned by phonopy.
+    segment, as returned by phonopy. ``band_path`` holds the special-point
+    labels of each segment, e.g. ``[["N", "G", "H", "P", "G"]]``.
     """
 
     distances: list
     frequencies: list
-    labels_path: list[list[str]]
+    band_path: list[list[str]]
     formula: str
     force_constants: np.ndarray | None = None
+
+    labels_path = _deprecated_alias("labels_path", "band_path")
 
     def to_dict(self) -> dict:
         """Return the band structure as plain Python types (force constants are not included)."""
         return {
             "formula": self.formula,
-            "labels_path": [list(segment) for segment in self.labels_path],
+            "band_path": [list(segment) for segment in self.band_path],
             "distances": [np.asarray(d).tolist() for d in self.distances],
             "frequencies_THz": [np.asarray(f).tolist() for f in self.frequencies],
         }
@@ -232,7 +235,7 @@ class PhononResult:
         return cls(
             distances=[np.asarray(d) for d in data["distances"]],
             frequencies=[np.asarray(f) for f in data["frequencies_THz"]],
-            labels_path=data["labels_path"],
+            band_path=data["band_path"] if "band_path" in data else data["labels_path"],
             formula=data["formula"],
         )
 
@@ -337,9 +340,41 @@ class StackingFaultCurve:
         return float(np.min(energies[1:-1]))
 
 
+def midpoint_tractions(separations, energies, area) -> tuple[np.ndarray, np.ndarray]:
+    """Return normal tractions of an opening path by finite differences.
+
+    The traction between two samples is ``dE / (area * d(separation))``, placed
+    at the midpoint separation. A zero traction at zero separation is prepended,
+    as in the packaged reference curves.
+
+    Args:
+        separations: Gap openings in Angstrom, increasing.
+        energies: Total energies in eV.
+        area: In-plane cross-section in Angstrom^2.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: Separations in Angstrom and tractions in GPa.
+    """
+    separations = np.asarray(separations, dtype=float)
+    energies = np.asarray(energies, dtype=float)
+    midpoints = 0.5 * (separations[1:] + separations[:-1])
+    tractions = EV_PER_A3_TO_GPA * np.diff(energies) / (float(area) * np.diff(separations))
+    return np.insert(midpoints, 0, 0.0), np.insert(tractions, 0, 0.0)
+
+
+def surface_energy_from_tractions(midpoint_separations, tractions) -> float:
+    """Return the traction integral in J/m^2, halved for the two new surfaces."""
+    return _integrate_trapezoid(tractions, midpoint_separations) * GPA_A_TO_J_PER_M2 / 2.0
+
+
 @dataclass
 class TractionSeparationCurve:
-    """Energy against separation for a cohesive opening path."""
+    """Energy against separation for a cohesive opening path.
+
+    With ``area`` set, :meth:`tractions`, :attr:`sigma_max_gpa` and
+    :attr:`surface_energy_j_per_m2` use the same definitions as
+    :class:`TractionSeparationResult`.
+    """
 
     separations: np.ndarray
     energies: np.ndarray
@@ -354,16 +389,41 @@ class TractionSeparationCurve:
         """Build a curve from array-like separations (Angstrom), energies (eV) and an optional area."""
         return cls(np.asarray(separations, dtype=float), np.asarray(energies, dtype=float), area=area)
 
+    def tractions(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return midpoint separations (Angstrom) and tractions (GPa); see :func:`midpoint_tractions`.
+
+        Raises:
+            ValueError: If ``area`` is not set.
+        """
+        if self.area is None:
+            raise ValueError("Tractions in GPa need the cross-section: set area.")
+        return midpoint_tractions(self.separations, self.energies, self.area)
+
+    @property
+    def sigma_max_gpa(self) -> float:
+        """Peak traction in GPa."""
+        return float(np.max(self.tractions()[1]))
+
+    @property
+    def surface_energy_j_per_m2(self) -> float:
+        """Surface energy from the traction integral, halved for the two surfaces, in J/m^2."""
+        return surface_energy_from_tractions(*self.tractions())
+
     def traction(self) -> np.ndarray:
-        """Return ``dE/d(separation)`` by finite differences, in eV/Angstrom (not divided by area)."""
+        """Deprecated: ``dE/d(separation)`` in eV/Angstrom by ``np.gradient``; use :meth:`tractions`."""
+        warnings.warn("traction() is deprecated; use tractions() (GPa)", DeprecationWarning, stacklevel=2)
         return np.gradient(self.energies, self.separations)
 
     def peak_traction(self) -> float:
-        """Return the maximum of :meth:`traction`."""
-        return float(np.max(self.traction()))
+        """Deprecated: maximum of :meth:`traction`; use :attr:`sigma_max_gpa`."""
+        warnings.warn("peak_traction() is deprecated; use sigma_max_gpa", DeprecationWarning, stacklevel=2)
+        return float(np.max(np.gradient(self.energies, self.separations)))
 
     def work_of_separation(self) -> float:
-        """Return ``max(E - min(E))``, divided by ``area`` if it is set."""
+        """Deprecated: ``max(E - min(E))`` per area; use :attr:`surface_energy_j_per_m2`."""
+        warnings.warn(
+            "work_of_separation() is deprecated; use surface_energy_j_per_m2", DeprecationWarning, stacklevel=2
+        )
         values = self.energies - np.min(self.energies)
         if self.area is not None:
             values = values / self.area
@@ -402,7 +462,7 @@ class TractionSeparationResult:
     @property
     def surface_energy_j_per_m2(self) -> float:
         """Return the surface energy from the traction integral, halved for the two surfaces, in J/m^2."""
-        return _integrate_trapezoid(self.tractions, self.midpoint_separations) * GPA_A_TO_J_PER_M2 / 2.0
+        return surface_energy_from_tractions(self.midpoint_separations, self.tractions)
 
     @property
     def curve(self) -> TractionSeparationCurve:

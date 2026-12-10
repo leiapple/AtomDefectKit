@@ -101,10 +101,11 @@ class BasicProperties(CalculatorWorkflow):
             **kwargs,
         )
 
+    @renamed_kwargs(surface_index="miller")
     def create_traction_separation_workflow(
         self,
         atoms,
-        surface_index=None,
+        miller=None,
         repeat=(3, 3, 16),
         working_dir: str | None = None,
         optimizer: str = "FIRE",
@@ -114,7 +115,7 @@ class BasicProperties(CalculatorWorkflow):
 
         Args:
             atoms: Reference bulk or slab structure.
-            surface_index: Optional surface Miller index such as ``(1, 0, 0)``.
+            miller: Optional surface Miller index such as ``(1, 0, 0)``.
             repeat: Supercell repetition counts along the slab directions.
             working_dir: Output directory; defaults to ``self.working_dir``.
             optimizer: Geometry optimizer label.
@@ -125,7 +126,7 @@ class BasicProperties(CalculatorWorkflow):
         return TractionSeparationWorkflow(
             atoms=atoms,
             calculator=self.calculator,
-            surface_index=surface_index,
+            miller=miller,
             repeat=repeat,
             working_dir=working_dir or self.working_dir,
             optimizer=optimizer,
@@ -178,7 +179,7 @@ class BasicProperties(CalculatorWorkflow):
         """Relax the cell lengths with BFGS and return the first lattice parameter."""
         return bulk.relax_lattice_constant(atoms, self.calculator, fmax=fmax, logfile=self.path("relax_box.log"))
 
-    def calculate_elastic_constants(self, structure, verbose=True, symmetry="cubic"):
+    def calculate_elastic_constants(self, structure, verbose=False, symmetry="cubic"):
         """Fit elastic constants and return the 6x6 matrix in GPa."""
         return bulk.elastic_constants(structure, self.calculator, symmetry=symmetry, verbose=verbose).cij
 
@@ -234,12 +235,12 @@ class BasicProperties(CalculatorWorkflow):
     # Phonons
     # ------------------------------------------------------------------
 
-    @renamed_kwargs(formula="material")
+    @renamed_kwargs(formula="material", labels_path="band_path")
     def calculate_phonon_dispersion(
         self,
         structure,
         special_points=None,
-        labels_path=None,
+        band_path=None,
         material: str | None = None,
         title: str | None = None,
         supercell_matrix=None,
@@ -254,7 +255,7 @@ class BasicProperties(CalculatorWorkflow):
         Args:
             structure: Primitive or conventional cell to compute phonons for.
             special_points: High-symmetry points; inferred by phonopy if None.
-            labels_path: Labels of the band path segments.
+            band_path: Special-point labels of each band path segment.
             material: Name used in the figure file name. Defaults to the
                 chemical formula of ``structure``.
             title: Figure title.
@@ -276,7 +277,7 @@ class BasicProperties(CalculatorWorkflow):
             structure,
             self.calculator,
             special_points=special_points,
-            labels_path=labels_path,
+            band_path=band_path,
             supercell_matrix=supercell_matrix,
             primitive_matrix=primitive_matrix,
         )

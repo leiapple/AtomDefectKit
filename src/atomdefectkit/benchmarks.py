@@ -153,7 +153,7 @@ def phonon_step(ctx: BenchmarkContext) -> dict:
         ctx.results["basic"]["atoms"],
         ctx.calculator,
         special_points=path.special_points,
-        labels_path=path.labels_path,
+        band_path=path.path,
         supercell_matrix=path.supercell_matrix,
         displacement=ctx.options["displacement"],
         n_points=ctx.options["n_points"],
@@ -261,7 +261,7 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
         progress(f"Running traction separation for ({hkl})")
         workflow = ctx.workflow.create_traction_separation_workflow(
             atoms=ctx.results["basic"]["atoms"],
-            surface_index=surface,
+            miller=surface,
             repeat=tuple(options["repeat"]),
             working_dir=ctx.path("traction_separation", hkl),
             optimizer=options["optimizer"],

@@ -89,7 +89,7 @@ def test_stacking_fault_accepts_deprecated_argument_names(tmp_path):
 def test_pure_traction_separation_runs(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
     workflow = TractionSeparationWorkflow(
-        atoms, EMT(), surface_index=(1, 0, 0), repeat=(1, 1, 8), working_dir=tmp_path
+        atoms, EMT(), miller=(1, 0, 0), repeat=(1, 1, 8), working_dir=tmp_path
     )
 
     results = workflow.run_pure_separation(
@@ -111,7 +111,7 @@ def test_pure_traction_separation_runs(tmp_path):
 
 def test_odd_hydrogen_count_is_rejected(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
-    workflow = TractionSeparationWorkflow(atoms, EMT(), surface_index=(1, 0, 0), working_dir=tmp_path)
+    workflow = TractionSeparationWorkflow(atoms, EMT(), miller=(1, 0, 0), working_dir=tmp_path)
 
     with pytest.raises(ValueError, match="n_adsorbates must be even"):
         workflow.add_hydrogen_sites(atoms, 3, [], [])
@@ -167,3 +167,20 @@ def test_benchmark_without_plots_writes_no_figures(tmp_path):
 
     assert not (tmp_path / "figures").exists()
     assert len(json.loads((tmp_path / "basic_properties.json").read_text())["volumes"]) == 7
+
+
+def test_h_coverage_scan_writes_tables_and_figures(tmp_path):
+    atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
+    workflow = TractionSeparationWorkflow(
+        atoms, EMT(), miller=(1, 0, 0), repeat=(1, 1, 6), working_dir=tmp_path,
+        adsorption_sites=[(0.5, 0.5, 1.0, "top"), (0.5, 0.5, 0.0, "bottom")],
+    )
+
+    results = workflow.run_h_separation([0, 2], np.linspace(0.0, 3.0, 4), write_xyz=False, cell_optimizer="FIRE")
+
+    assert results["nH_sorted"] == [0, 2]
+    assert all(gamma > 0.0 for gamma in results["gamma_data"].values())
+    for name in ("TS_curves_with_effective_coverage.txt", "surface_energy_from_TS_all_seeds.txt",
+                 "theta_sigma_max.txt", "ts_curves_H_colorbar_effcov.png", "surface_energy_bar_theta.png",
+                 "theta_vs_sigma_max.png"):
+        assert (tmp_path / name).exists(), name

@@ -104,6 +104,10 @@ def equation_of_state(atoms, calculator, scales=None) -> EOSResult:
 def relax_lattice_constant(atoms, calculator, fmax=0.01, logfile=None) -> float:
     """Relax the cell lengths with BFGS and return the first lattice parameter.
 
+    Only the three normal strains are relaxed (StrainFilter with fixed shear),
+    so the cell keeps its angles. The returned ``a`` is the lattice constant only
+    for a cubic conventional cell; for other cells read ``atoms.cell`` instead.
+
     Args:
         atoms: Structure to relax in place.
         calculator: ASE calculator.

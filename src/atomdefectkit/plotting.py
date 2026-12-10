@@ -179,11 +179,11 @@ def plot_phonon_dispersion(result: PhononResult, save_path, title=None) -> str:
     def k_label(label):
         return "Γ" if label == "G" else label
 
-    labels_path = result.labels_path
+    band_path = result.band_path
     tick_positions = [result.distances[0][0]]
-    tick_labels = [k_label(labels_path[0][0])]
+    tick_labels = [k_label(band_path[0][0])]
     segment = 0
-    for label_path in labels_path:
+    for label_path in band_path:
         for label in label_path[1:]:
             tick_positions.append(result.distances[segment][-1])
             tick_labels.append(k_label(label))
@@ -238,6 +238,69 @@ def plot_traction_separation(curves, save_path, title="Traction-Separation Curve
     """
     curves = _as_datasets(curves, lambda c: isinstance(c, tuple) and len(c) == 2 and np.ndim(c[0]) == 1)
     return _plot_curves(curves, "Separation distance (Å)", "Normal stress (GPa)", title, save_path, figsize=(6, 4))
+
+
+def plot_coverage_scan(results, save_dir) -> dict[str, str]:
+    """Plot an adsorbate-coverage traction-separation scan.
+
+    Writes ``ts_curves_H_colorbar_effcov.png`` (mean traction curves coloured by
+    effective coverage, with a +-1 standard deviation band),
+    ``surface_energy_bar_theta.png`` (surface energy from the traction integral)
+    and ``theta_vs_sigma_max.png`` (peak traction) to ``save_dir``.
+
+    Args:
+        results: Dictionary returned by
+            :meth:`~atomdefectkit.traction_separation.TractionSeparationWorkflow.run_h_separation`.
+        save_dir: Output directory.
+
+    Returns:
+        dict[str, str]: Saved paths keyed ``"curves"``, ``"surface_energy"`` and ``"sigma_max"``.
+    """
+    from matplotlib import cm
+    from matplotlib.colors import Normalize
+
+    coverages = results["nH_sorted"]
+    thetas = np.array([results["theta_eff"][n] for n in coverages])
+    paths = {}
+
+    fig, ax = plt.subplots(figsize=(7, 5.5))
+    cmap = plt.get_cmap("viridis")
+    norm = Normalize(vmin=0.0, vmax=1.0)
+    for n, theta in zip(coverages, thetas, strict=True):
+        x = results["ts_data"][n]["x"]
+        mean_y = results["mean_ts"][n]
+        std_y = results["std_ts"][n]
+        color = cmap(norm(theta))
+        ax.plot(x, mean_y, lw=2.0, marker="v", color=color)
+        ax.fill_between(x, mean_y - std_y, mean_y + std_y, color=color, alpha=0.2)
+    ax.axhline(0.0, color="k", lw=1.0, alpha=0.5)
+    ax.set_xlabel("Separation distance (Å)")
+    ax.set_ylabel("Normal stress (GPa)")
+    ax.set_title("TS curves with effective H coverage", fontsize=12)
+    ax.set_xlim(left=0.0)
+    mappable = cm.ScalarMappable(cmap=cmap, norm=norm)
+    mappable.set_array([])
+    fig.colorbar(mappable, ax=ax, pad=0.02).set_label(r"Effective surface H coverage $\theta$")
+    paths["curves"] = _save(fig, os.path.join(save_dir, "ts_curves_H_colorbar_effcov.png"))
+
+    fig, ax = plt.subplots(figsize=(7, 5.0))
+    gammas = np.array([results["gamma_data"][n] for n in coverages])
+    ax.bar(thetas, gammas, width=0.03, color=cmap(thetas), edgecolor="black")
+    for theta, gamma in zip(thetas, gammas, strict=True):
+        ax.text(theta, gamma, f"{gamma:.2f}", ha="center", va="bottom", fontsize=9)
+    ax.set_xticks(thetas, [f"{theta:.2f}" for theta in thetas])
+    ax.set_xlabel(r"Effective H coverage $\theta$")
+    ax.set_ylabel("Surface energy (J/m²)")
+    ax.set_title("Surface energy from TS integration vs effective coverage", fontsize=12)
+    paths["surface_energy"] = _save(fig, os.path.join(save_dir, "surface_energy_bar_theta.png"))
+
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    ax.plot(thetas, [results["sigma_max"][n] for n in coverages], marker="o", linestyle="-")
+    ax.set_xlabel(r"Effective H coverage $\theta$")
+    ax.set_ylabel(r"Maximum normal stress $\sigma_\mathrm{max}$ (GPa)")
+    ax.set_title(r"$\theta$-$\sigma_\mathrm{max}$ relation from TS curves", fontsize=12)
+    paths["sigma_max"] = _save(fig, os.path.join(save_dir, "theta_vs_sigma_max.png"))
+    return paths
 
 
 def plot_peierls_barrier(barriers, save_path, title="Peierls Barrier") -> str:

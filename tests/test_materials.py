@@ -82,7 +82,7 @@ def test_bcc_prototype_matches_previous_hard_coded_values():
         "N": (0.0, 0.0, 0.5),
         "P": (0.25, 0.25, 0.25),
     }
-    assert BCC.phonon.labels_path == [["N", "G", "H", "P", "G"]]
+    assert BCC.phonon.path == (("N", "G", "H", "P", "G"),)
     slips = {
         label: (slip.direction, slip.transverse_direction, slip.plane, slip.layers)
         for label, slip in BCC.stacking_faults.items()
