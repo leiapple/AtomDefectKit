@@ -138,7 +138,7 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["demo", "docs"]
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "D", "N", "B", "UP", "RUF"]
