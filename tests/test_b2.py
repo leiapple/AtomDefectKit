@@ -96,10 +96,10 @@ def test_b2_workflow_passes_crystallographic_gamma_line(monkeypatch, tmp_path):
 
     # Gamma lines are in J/m^2, like every other stacking-fault curve.
     assert energies == pytest.approx(np.array([0.0, 0.1, 0.0]) * EV_PER_A2_TO_J_PER_M2)
-    assert captured["a"] == (1, 0, 0)
-    assert captured["b"] == (0, 1, -1)
-    assert captured["miller"] == (0, 1, 1)
-    assert captured["distance"] == pytest.approx(2.88)
+    assert captured["direction"] == (1, 0, 0)
+    assert captured["transverse_direction"] == (0, 1, -1)
+    assert captured["plane"] == (0, 1, 1)
+    assert captured["translation"] == pytest.approx(2.88)
     assert captured["fix_normal"] is False
     assert np.allclose(captured["initial_shift"], 0.0)
 
@@ -144,7 +144,7 @@ def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
     assert np.allclose(captured["initial_shift"], [0, 1.44, 0])
     workflow.plot_gamma_lines({"transverse": energies})
     data = pd.read_csv(tmp_path / "gamma_lines" / "b2_gamma_lines.csv")
-    assert np.allclose(data.energy_mJ_per_m2, np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2 * 1000)
+    assert np.allclose(data.energy_J_per_m2, np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2)
 
 
 def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch, tmp_path):
@@ -168,8 +168,8 @@ def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch
 
     monkeypatch.setattr(workflow, "_relax", attach_calculator)
     energies = workflow.calculate(
-        a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=1.0,
-        num_steps=2, initial_shift=(0.4, 0, 0), write_xyz=False,
+        direction=(1, 0, 0), transverse_direction=(0, 1, 0), plane=(0, 0, 1), translation=1.0,
+        n_points=2, initial_shift=(0.4, 0, 0), write_xyz=False,
     ).energies
     # Two shifted atoms, area=4 A^2: retain the initial fault's 0.2 eV/A^2.
     assert np.allclose(energies, np.array([0.2, 0.45, 0.7]) * EV_PER_A2_TO_J_PER_M2)
@@ -183,7 +183,7 @@ def test_b2_peierls_barrier_divides_by_dislocation_count(tmp_path):
 
     initial = Atoms("Ni2", positions=[[0, 0, 0], [1.8, 1.8, 1.8]], cell=[3.6] * 3, pbc=True)
     final = initial.copy()
-    workflow = B2PeierlsBarrier(initial, final, EMT(), model_name="EMT", n_images=3,
+    workflow = B2PeierlsBarrier(initial, final, EMT(), label="EMT", n_images=3,
                                 working_dir=tmp_path, dislocation_count=4)
     images = []
     for shift in (0.0, 0.1, 0.0):

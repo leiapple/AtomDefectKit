@@ -13,17 +13,16 @@ def register_model(name: str, metadata: dict | None = None) -> Callable:
         name (str): Name of the model to register.
         metadata (dict | None, optional): Metadata for the model. Defaults to None.
 
-    Raises:
-        ValueError: If the model is already registered.
+    Registering an existing name replaces the earlier loader and metadata, so a
+    user module can override a built-in model.
 
     Returns:
-        Callable: Decorator function that checks and logs the model registration.
+        Callable: Decorator that stores the loader and returns it unchanged.
     """
     name = name.lower()
     metadata = metadata or {}
 
     def decorator(fn):
-
         MODEL_REGISTRY[name] = fn
         MODEL_METADATA[name] = metadata
 

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -15,9 +14,11 @@ from ase.data import atomic_numbers
 from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.materials import B2, Material, SlipSystem
-from atomdefectkit.neb import PeierlsBarrier
+from atomdefectkit.neb import DEFAULT_MODEL_LABEL, DEFAULT_N_IMAGES, PeierlsBarrier
 from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve
-from atomdefectkit.units import EV_PER_A3_TO_GPA, J_TO_MJ
+from atomdefectkit.stacking_fault import DEFAULT_MAX_STEPS, DEFAULT_N_LAYERS, DEFAULT_N_POINTS
+from atomdefectkit.units import EV_PER_A3_TO_GPA
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.paths import safe_label
 
 
@@ -41,6 +42,7 @@ class B2Crystal:
 
     @property
     def formula(self) -> str:
+        """Chemical formula, e.g. ``"NiAl"``."""
         return "".join(self.species)
 
     def to_material(self) -> Material:
@@ -158,21 +160,31 @@ class B2Workflow:
 
     @property
     def calculator(self):
+        """Return the ASE calculator shared by all calculations."""
         return self.properties.calculator
 
     def build_bulk(self, repetitions: Sequence[int] = (1, 1, 1)) -> Atoms:
+        """Build the ordered cell repeated ``repetitions`` times."""
         return self.crystal.build(repetitions)
 
+    @renamed_kwargs(volume_scales="scales")
     def calculate_equilibrium_lattice_constant(
         self,
-        volume_scales: Sequence[float] | None = None,
+        scales: Sequence[float] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, float]:
-        """Fit a cubic Birch-Murnaghan EOS for the ordered two-atom cell."""
-        if volume_scales is None:
-            volume_scales = np.linspace(0.97, 1.03, 13)
+        """Fit a cubic Birch-Murnaghan EOS for the ordered two-atom cell.
+
+        Args:
+            scales: Linear scale factors applied to the cell vectors. Defaults
+                to :data:`atomdefectkit.bulk.DEFAULT_EOS_SCALES`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, float]: Volumes, energies and the
+            equilibrium lattice constant in Angstrom.
+        """
         return self.properties.calculate_equilibrium_a0_birch_murnaghan(
             self.build_bulk(),
-            vol_range=np.asarray(volume_scales, dtype=float),
+            scales=None if scales is None else np.asarray(scales, dtype=float),
         )
 
     def calculate_elastic_constants(self, lattice_constant: float | None = None, verbose=False):
@@ -182,25 +194,30 @@ class B2Workflow:
             bulk.set_cell(np.eye(3) * lattice_constant, scale_atoms=True)
         return self.properties.calculate_elastic_constants(bulk, verbose=verbose)
 
+    @renamed_kwargs(layers="n_layers", num_steps="n_points", steps="max_steps")
     def calculate_gamma_line(
         self,
         slip_system: SlipSystem,
         *,
         lattice_constant: float | None = None,
-        layers: int | None = None,
-        num_steps: int = 20,
+        n_layers: int | None = None,
+        n_points: int | None = None,
         fmax: float = 0.01,
-        steps: int = 1000,
+        max_steps: int = DEFAULT_MAX_STEPS,
         fix_normal: bool = False,
         write_xyz: bool = True,
         initial_translation: Sequence[float] = (0.0, 0.0, 0.0),
     ) -> list[float]:
         """Return an ordered-B2 gamma line in J/m^2, like every other stacking-fault curve.
 
-        ``layers`` defaults to ``slip_system.layers``, or 24 if that is unset.
+        ``n_layers`` and ``n_points`` default to the slip system's ``layers`` and
+        ``n_points``, then to :data:`atomdefectkit.stacking_fault.DEFAULT_N_LAYERS`
+        and :data:`~atomdefectkit.stacking_fault.DEFAULT_N_POINTS`.
+        ``initial_translation`` offsets the path within the slip plane, in
+        lattice units.
         """
-        if layers is None:
-            layers = slip_system.layers or 24
+        n_layers = n_layers or slip_system.layers or DEFAULT_N_LAYERS
+        n_points = n_points or slip_system.n_points or DEFAULT_N_POINTS
         a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
         bulk = self.build_bulk()
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
@@ -219,19 +236,19 @@ class B2Workflow:
         label = slip_system.name or "B2"
         workflow = self.properties.create_stacking_fault_workflow(
             atoms=bulk,
-            formula=self.crystal.formula,
-            info=label,
+            material=self.crystal.formula,
+            label=label,
             working_dir=self.working_dir / "gamma_lines" / safe_label(label),
         )
         return workflow.calculate(
-            a=slip_system.direction,
-            b=slip_system.transverse_direction,
-            miller=slip_system.plane,
-            distance=slip_system.translation_distance(a0),
-            layers=layers,
-            num_steps=num_steps,
+            direction=slip_system.direction,
+            transverse_direction=slip_system.transverse_direction,
+            plane=slip_system.plane,
+            translation=slip_system.translation_distance(a0),
+            n_layers=n_layers,
+            n_points=n_points,
             fmax=fmax,
-            steps=steps,
+            max_steps=max_steps,
             fix_normal=fix_normal,
             write_xyz=write_xyz,
             initial_shift=initial_shift,
@@ -252,7 +269,7 @@ class B2Workflow:
 
         Returns:
             str: Path to the saved figure. The CSV holds ``slip_system``,
-            ``reaction_coordinate`` and ``energy_mJ_per_m2`` columns.
+            ``reaction_coordinate`` and ``energy_J_per_m2`` columns.
         """
         if not gamma_lines:
             raise ValueError("gamma_lines must contain at least one curve.")
@@ -266,8 +283,8 @@ class B2Workflow:
             coordinates = np.linspace(0.0, 1.0, len(energies))
             curves[label] = StackingFaultCurve.from_arrays(coordinates, energies, label=label)
             rows.extend(
-                {"slip_system": label, "reaction_coordinate": coordinate, "energy_mJ_per_m2": energy * J_TO_MJ}
-                for coordinate, energy in zip(coordinates, energies)
+                {"slip_system": label, "reaction_coordinate": coordinate, "energy_J_per_m2": energy}
+                for coordinate, energy in zip(coordinates, energies, strict=True)
             )
 
         output_dir = self.working_dir / "gamma_lines"
@@ -296,23 +313,36 @@ class B2Workflow:
         self.plot_gamma_lines(results)
         return results
 
+    @renamed_kwargs(model_label="label", replicas="n_images")
     def create_peierls_workflow(
         self,
         initial_config: Atoms,
         final_config: Atoms,
         *,
-        model_label: str = "uMLIP",
-        replicas: int = 11,
+        label: str = DEFAULT_MODEL_LABEL,
+        n_images: int = DEFAULT_N_IMAGES,
         optimizer: str = "FIRE",
         dislocation_count: int,
     ) -> B2PeierlsBarrier:
-        """Create NEB from externally constructed, atom-matched B2 endpoints."""
+        """Create NEB from externally constructed, atom-matched B2 endpoints.
+
+        Args:
+            initial_config: Relaxed initial dislocation cell.
+            final_config: Relaxed final cell, atom-matched to ``initial_config``.
+            label: Model label for results and plot titles.
+            n_images: NEB images, endpoints included.
+            optimizer: ASE optimizer label.
+            dislocation_count: Dislocations in the cell; energies are divided by it.
+
+        Returns:
+            B2PeierlsBarrier: NEB workflow writing to ``peierls_barrier/``.
+        """
         return B2PeierlsBarrier(
             initial_config=initial_config,
             final_config=final_config,
             calculator=self.calculator,
-            model_name=model_label,
-            n_images=replicas,
+            label=label,
+            n_images=n_images,
             optimizer=optimizer,
             working_dir=self.working_dir / "peierls_barrier",
             dislocation_count=dislocation_count,

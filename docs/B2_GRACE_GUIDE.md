@@ -163,7 +163,7 @@ B2_NiAl_grace/
             stacking_fault_step_<index>.log
 ```
 
-The combined CSV stores `slip_system`, `reaction_coordinate`, and `energy_mJ_per_m2`. The Python API returns gamma lines in J/m², like every other stacking-fault curve in AtomDefectKit; the CSV and plot use mJ/m². The horizontal coordinate is the fraction of the specified translation, so different paths have different physical translation lengths.
+The combined CSV stores `slip_system`, `reaction_coordinate`, and `energy_J_per_m2`. The API and CSV use J/m², like every other stacking-fault curve in AtomDefectKit; the plot shows mJ/m². The horizontal coordinate is the fraction of the specified translation, so different paths have different physical translation lengths.
 
 The maximum sampled gamma value gives a sampled unstable-fault energy. The driver does not write a separately named APB summary field. Confirm convergence with respect to layers, vacuum, sliding resolution, force tolerance, and model choice.
 
@@ -173,7 +173,8 @@ Execute this example in a Python script or notebook using the GRACE environment:
 
 ```python
 import numpy as np
-from atomdefectkit import B2Crystal, B2SlipSystem, B2Workflow
+from atomdefectkit import B2Crystal, B2Workflow
+from atomdefectkit.materials import SlipSystem
 
 workflow = B2Workflow(
     B2Crystal(("Ni", "Al"), lattice_constant=2.88),
@@ -186,21 +187,21 @@ workflow = B2Workflow(
 bulk = workflow.build_bulk()
 supercell = workflow.build_bulk(repetitions=(4, 4, 4))
 volumes, energies, a0 = workflow.calculate_equilibrium_lattice_constant(
-    volume_scales=np.linspace(0.95, 1.05, 21),
+    scales=np.linspace(0.95, 1.05, 21),
 )
 cij = workflow.calculate_elastic_constants(a0, verbose=False)
 
 paths = [
-    B2SlipSystem((0, 1, 1), (1, 0, 0), name="011_100"),
-    B2SlipSystem((1, -1, 0), (1, 1, 1), name="1-10_111"),
+    SlipSystem((0, 1, 1), (1, 0, 0), name="011_100"),
+    SlipSystem((1, -1, 0), (1, 1, 1), name="1-10_111"),
 ]
 gamma_lines = workflow.calculate_gamma_lines(
     paths,
     lattice_constant=a0,
-    layers=32,
-    num_steps=40,
+    n_layers=32,
+    n_points=40,
     fmax=0.005,
-    steps=2000,
+    max_steps=2000,
     fix_normal=False,
     write_xyz=True,
 )
@@ -229,11 +230,11 @@ To calculate the transverse path through the APB used in Fig. 2c of La Rosa et a
 
 ```python
 transverse = workflow.calculate_gamma_line(
-    B2SlipSystem((1, 1, 0), (-1, 1, 0), name="110_transverse"),
+    SlipSystem((1, 1, 0), (-1, 1, 0), name="110_transverse"),
     lattice_constant=a0,
     initial_translation=(0.0, 0.0, 0.5),
-    layers=24,
-    num_steps=20,
+    n_layers=24,
+    n_points=20,
 )
 ```
 

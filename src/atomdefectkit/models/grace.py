@@ -1,3 +1,5 @@
+"""GRACE foundation and fine-tuned models (``tensorpotential`` backend)."""
+
 from __future__ import annotations
 
 from atomdefectkit.registry import register_model

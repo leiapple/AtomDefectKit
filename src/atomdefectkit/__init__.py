@@ -34,12 +34,11 @@ from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
 from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 __all__ = [
+    "MODEL_METADATA",
+    "MODEL_REGISTRY",
     "B2Crystal",
     "B2PeierlsBarrier",
     "B2Workflow",
-    "estimate_sinusoidal_peierls_stress",
-    "MODEL_METADATA",
-    "MODEL_REGISTRY",
     "BasicProperties",
     "BenchmarkContext",
     "CrystalPrototype",
@@ -50,8 +49,8 @@ __all__ = [
     "PhononResult",
     "PointDefectResult",
     "StackingFaultCurve",
-    "SurfaceEnergyResult",
     "StackingFaultWorkflow",
+    "SurfaceEnergyResult",
     "TractionSeparationCurve",
     "TractionSeparationResult",
     "TractionSeparationWorkflow",
@@ -59,6 +58,7 @@ __all__ = [
     "available_model_metadata",
     "available_models",
     "available_steps",
+    "estimate_sinusoidal_peierls_stress",
     "get_material",
     "load_model",
     "register_material",

@@ -47,7 +47,7 @@ The benchmark is a list of registered steps (:mod:`atomdefectkit.steps`):
        workflow, "W", label="MACE",
        steps=["stacking_fault", "screw"],
        step_options={
-           "stacking_fault": {"num_steps": {"110": 30, "112": 40}, "fmax": 0.01},
+           "stacking_fault": {"n_points": {"110": 30, "112": 40}, "fmax": 0.01},
            "screw": {"n_images": 9},
        },
        plot=False,
@@ -169,7 +169,7 @@ Example
    a0_relax = workflow.calculate_equilibrium_a0_relax(atoms.copy(), fmax=0.001)
    volumes, energies, a0_fit = workflow.calculate_equilibrium_a0_birch_murnaghan(
        atoms.copy(),
-       vol_range=np.linspace(0.95, 1.05, 40),
+       scales=np.linspace(0.95, 1.05, 40),
    )
 
    atoms.set_cell([a0_fit] * 3, scale_atoms=True)
@@ -234,8 +234,7 @@ dislocations and ``scripts/run_b2_dislocations.py``.
 NEB
 ^^^
 
-:class:`~atomdefectkit.neb.PeierlsBarrier` (formerly
-``BCCScrewDislocPeierlsBarrier``, still available under that name) runs the
+:class:`~atomdefectkit.neb.PeierlsBarrier` runs the
 screw-dislocation Peierls barrier NEB and writes optimizer progress to log
 files in the chosen working directory. ``compute_barrier()`` returns a
 :class:`~atomdefectkit.results.PeierlsBarrierResult` in meV per dislocation

@@ -60,8 +60,11 @@ def test_surface_and_vacancy_energies_are_physical(cu_workflow):
 
 def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
-    workflow = StackingFaultWorkflow(atoms, EMT(), formula="Cu", info="EMT", working_dir=tmp_path)
-    kwargs = dict(a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False)
+    workflow = StackingFaultWorkflow(atoms, EMT(), material="Cu", label="EMT", working_dir=tmp_path)
+    kwargs = dict(
+        direction=(1, 0, 0), transverse_direction=(0, 1, 0), plane=(0, 0, 1),
+        translation=0.5, n_layers=6, n_points=2, write_xyz=False,
+    )
 
     curve = workflow.calculate(**kwargs)
 
@@ -71,6 +74,18 @@ def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(t
     assert not list(tmp_path.glob("*.out")) and not list(tmp_path.glob("*.png")) and not list(tmp_path.glob("*.txt"))
 
 
+def test_stacking_fault_accepts_deprecated_argument_names(tmp_path):
+    atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
+    with pytest.warns(DeprecationWarning, match="formula"):
+        workflow = StackingFaultWorkflow(atoms, EMT(), formula="Cu", info="EMT", working_dir=tmp_path)
+    with pytest.warns(DeprecationWarning, match="num_steps"):
+        curve = workflow.calculate(
+            a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False
+        )
+    assert curve.label == "EMT"
+    assert len(curve.energies) == 3
+
+
 def test_pure_traction_separation_runs(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
     workflow = TractionSeparationWorkflow(
@@ -78,7 +93,7 @@ def test_pure_traction_separation_runs(tmp_path):
     )
 
     results = workflow.run_pure_separation(
-        vacuum_values=np.linspace(0.0, 4.0, 9), write_xyz=False, cell_optimizer="FIRE"
+        separations=np.linspace(0.0, 4.0, 9), write_xyz=False, cell_optimizer="FIRE"
     )
 
     assert results.sigma_max_gpa > 0.0
@@ -98,7 +113,7 @@ def test_odd_hydrogen_count_is_rejected(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
     workflow = TractionSeparationWorkflow(atoms, EMT(), surface_index=(1, 0, 0), working_dir=tmp_path)
 
-    with pytest.raises(ValueError, match="nH must be even"):
+    with pytest.raises(ValueError, match="n_adsorbates must be even"):
         workflow.add_hydrogen_sites(atoms, 3, [], [])
 
 

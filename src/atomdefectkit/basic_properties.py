@@ -10,6 +10,8 @@ with the same calculator.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from atomdefectkit import bulk, phonons, plotting, point_defects, surfaces
@@ -67,11 +69,12 @@ class BasicProperties(CalculatorWorkflow):
     # Workflows that share this calculator
     # ------------------------------------------------------------------
 
+    @renamed_kwargs(formula="material", info="label")
     def create_stacking_fault_workflow(
         self,
         atoms,
-        formula: str | None = None,
-        info: str = "Calculated",
+        material: str | None = None,
+        label: str = plotting.DEFAULT_LABEL,
         optimizer: str = "FIRE",
         working_dir: str | None = None,
         **kwargs,
@@ -80,8 +83,8 @@ class BasicProperties(CalculatorWorkflow):
 
         Args:
             atoms: Reference structure used to build the faulted slab.
-            formula: Optional chemical formula label used in output filenames.
-            info: Label stored on the returned curves.
+            material: Material name used in output filenames.
+            label: Label stored on the returned curves.
             optimizer: Geometry optimizer label.
             working_dir: Output directory; defaults to ``self.working_dir``.
             **kwargs: Passed to the workflow.
@@ -91,8 +94,8 @@ class BasicProperties(CalculatorWorkflow):
         return StackingFaultWorkflow(
             atoms=atoms,
             calculator=self.calculator,
-            formula=formula,
-            info=info,
+            material=material,
+            label=label,
             optimizer=optimizer,
             working_dir=working_dir or self.working_dir,
             **kwargs,
@@ -154,15 +157,21 @@ class BasicProperties(CalculatorWorkflow):
     # Bulk
     # ------------------------------------------------------------------
 
-    def calculate_equilibrium_a0_birch_murnaghan(self, atoms, vol_range=None):
+    @renamed_kwargs(vol_range="scales")
+    def calculate_equilibrium_a0_birch_murnaghan(self, atoms, scales=None):
         """Scan the cell size and fit the Birch-Murnaghan EOS.
+
+        Args:
+            atoms: Reference cell; not modified.
+            scales: Linear scale factors applied to the cell vectors. Defaults to
+                :data:`atomdefectkit.bulk.DEFAULT_EOS_SCALES`.
 
         Returns:
             tuple[np.ndarray, np.ndarray, float]: Volumes, energies and the
             equilibrium lattice constant. Use :func:`atomdefectkit.bulk.equation_of_state`
             for the full :class:`~atomdefectkit.results.EOSResult`.
         """
-        eos = bulk.equation_of_state(atoms, self.calculator, scales=vol_range)
+        eos = bulk.equation_of_state(atoms, self.calculator, scales=scales)
         return eos.volumes, eos.energies, eos.lattice_constant
 
     def calculate_equilibrium_a0_relax(self, atoms, fmax=0.01):
@@ -177,27 +186,31 @@ class BasicProperties(CalculatorWorkflow):
     # Surfaces and point defects
     # ------------------------------------------------------------------
 
-    def calculate_surface_energy(self, structure, miller_indices, vacuum=10.0, n_layers=5):
-        """Calculate a relaxed surface energy in J/m^2."""
+    @renamed_kwargs(miller_indices="miller")
+    def calculate_surface_energy(
+        self, structure, miller, vacuum=surfaces.DEFAULT_VACUUM, n_layers=surfaces.DEFAULT_N_LAYERS
+    ):
+        """Calculate a relaxed surface energy in J/m^2; see :func:`atomdefectkit.surfaces.surface_energy`."""
         return surfaces.surface_energy(
-            structure, self.calculator, miller_indices, vacuum=vacuum, n_layers=n_layers,
-            logfile_prefix=self.path("default"),
+            structure, self.calculator, miller, vacuum=vacuum, n_layers=n_layers,
+            logfile_prefix=self.path("surface"),
         )
 
     def calculate_vacancy_formation_energy(self, structure, supercell=(4, 4, 4), site_index=0):
         """Calculate the relaxed mono-vacancy formation energy in eV."""
         return point_defects.vacancy_formation_energy(
             structure, self.calculator, supercell=supercell, site_index=site_index,
-            logfile_prefix=self.path("default"),
+            logfile_prefix=self.path("vacancy"),
         )
 
+    @renamed_kwargs(inter_atom="species", interstitial_position="position", relax_flag="relax")
     def calculate_interstitial_formation_energy(
         self,
         structure,
-        inter_atom,
-        interstitial_position,
+        species,
+        position,
         dumbbell=False,
-        relax_flag=True,
+        relax=True,
         supercell=(4, 4, 4),
         host_index=1,
     ):
@@ -208,37 +221,57 @@ class BasicProperties(CalculatorWorkflow):
         return point_defects.interstitial_formation_energy(
             structure,
             self.calculator,
-            inter_atom,
-            interstitial_position,
+            species,
+            position,
             dumbbell=dumbbell,
-            relax=relax_flag,
+            relax=relax,
             supercell=supercell,
             host_index=host_index,
-            logfile_prefix=self.path("default"),
+            logfile_prefix=self.path("interstitial"),
         )
 
     # ------------------------------------------------------------------
     # Phonons
     # ------------------------------------------------------------------
 
+    @renamed_kwargs(formula="material")
     def calculate_phonon_dispersion(
         self,
         structure,
         special_points=None,
         labels_path=None,
-        formula: str | None = None,
-        info: dict | None = None,
+        material: str | None = None,
+        title: str | None = None,
         supercell_matrix=None,
         primitive_matrix="auto",
+        info: dict | None = None,
     ) -> str:
         """Calculate the phonon band structure and save its figure.
 
         Use :func:`atomdefectkit.phonons.phonon_band_structure` to get the band
         data without a figure.
 
+        Args:
+            structure: Primitive or conventional cell to compute phonons for.
+            special_points: High-symmetry points; inferred by phonopy if None.
+            labels_path: Labels of the band path segments.
+            material: Name used in the figure file name. Defaults to the
+                chemical formula of ``structure``.
+            title: Figure title.
+            supercell_matrix: Phonopy supercell matrix.
+            primitive_matrix: Phonopy primitive matrix.
+            info: Deprecated; pass ``title`` instead.
+
         Returns:
-            str: Path to ``<formula>_phonon_dispersion.png`` in ``working_dir``.
+            str: Path to ``<material>_phonon_dispersion.png`` in ``working_dir``.
         """
+        if info is not None:
+            warnings.warn(
+                "calculate_phonon_dispersion(info=...) is deprecated; pass title=...",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            title = title or info.get("title") or info.get("label")
         result = phonons.phonon_band_structure(
             structure,
             self.calculator,
@@ -247,12 +280,11 @@ class BasicProperties(CalculatorWorkflow):
             supercell_matrix=supercell_matrix,
             primitive_matrix=primitive_matrix,
         )
-        info = info or {}
-        formula = formula or structure.get_chemical_formula()
+        material = material or structure.get_chemical_formula()
         return plotting.plot_phonon_dispersion(
             result,
-            self.path(f"{formula}_phonon_dispersion.png"),
-            title=info.get("title") or info.get("label"),
+            self.path(f"{material}_phonon_dispersion.png"),
+            title=title,
         )
 
     # ------------------------------------------------------------------

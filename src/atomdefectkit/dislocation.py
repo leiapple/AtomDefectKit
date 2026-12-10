@@ -264,11 +264,12 @@ class DislocationMonopole(CalculatorWorkflow):
         disl_system.symbols = 2 * base_system.symbols
         return base_system, disl_system, cores
 
+    @renamed_kwargs(steps="max_steps")
     def relax(
         self,
         fmax: float = 0.01,
         optimizer: str = "FIRE",
-        steps: int | None = None,
+        max_steps: int | None = None,
         relax_line_length: bool = False,
         logfile: str | None = None,
     ):
@@ -277,7 +278,7 @@ class DislocationMonopole(CalculatorWorkflow):
         Args:
             fmax: Force convergence threshold in eV/Angstrom.
             optimizer: ASE optimizer label.
-            steps: Optional maximum number of optimizer steps.
+            max_steps: Optional maximum number of optimizer steps.
             relax_line_length: Also relax the cell length along the line
                 (zero sigma_zz), as in the paper.
             logfile: Optimizer log file name inside ``working_dir``.
@@ -297,7 +298,7 @@ class DislocationMonopole(CalculatorWorkflow):
             self.calculator,
             optimizer=optimizer_name,
             fmax=fmax,
-            steps=steps,
+            steps=max_steps,
             logfile=self.path(logfile or f"{optimizer_name.lower()}_relax.log"),
             **filter_kwargs,
         )

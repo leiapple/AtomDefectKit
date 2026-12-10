@@ -80,8 +80,8 @@ def main():
         peierls = workflow.create_peierls_workflow(
             read(args.peierls_initial),
             read(args.peierls_final),
-            model_label="GRACE",
-            replicas=args.neb_replicas,
+            label="GRACE",
+            n_images=args.neb_replicas,
             dislocation_count=args.dislocation_count,
         )
         peierls.run_neb()

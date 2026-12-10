@@ -25,6 +25,7 @@ class ScalarEnergyCalculator(Calculator):
         properties=("energy",),
         system_changes=all_changes,
     ):
+        """Delegate to the wrapped calculator and copy its results."""
         super().calculate(atoms, properties, system_changes)
         self.calculator.calculate(atoms, properties, system_changes)
         self.results = dict(self.calculator.results)

@@ -28,6 +28,7 @@ import os
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 import numpy as np
 
@@ -128,17 +129,21 @@ class EOSResult:
 
     @property
     def volumes_per_atom(self) -> np.ndarray:
+        """Scanned volumes in Angstrom^3/atom."""
         return np.asarray(self.volumes) / self.n_atoms
 
     @property
     def energies_per_atom(self) -> np.ndarray:
+        """Scanned energies in eV/atom."""
         return np.asarray(self.energies) / self.n_atoms
 
     @property
     def bulk_modulus_gpa(self) -> float:
+        """Bulk modulus ``b0`` converted from eV/Angstrom^3 to GPa."""
         return float(self.b0 * EV_PER_A3_TO_GPA)
 
     def to_dict(self) -> dict:
+        """Return the scan per atom and the fitted parameters as plain Python types."""
         return {
             "volumes": self.volumes_per_atom.tolist(),
             "energies": self.energies_per_atom.tolist(),
@@ -158,6 +163,7 @@ class ElasticResult:
     symmetry: str = "cubic"
 
     def to_dict(self) -> dict:
+        """Return C11, C12, C44 in GPa and the full matrix as plain Python types."""
         cij = np.asarray(self.cij, dtype=float)
         return {
             "C11": float(cij[0, 0]),
@@ -174,6 +180,7 @@ class PointDefectResult:
     formation_energies: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
+        """Return formation energies in eV, vacancy first."""
         # Vacancy first, then the order given.
         vacancy = formation_energy_key("vacancy")
         names = sorted(self.formation_energies, key=lambda name: formation_energy_key(name) != vacancy)
@@ -187,6 +194,7 @@ class SurfaceEnergyResult:
     energies: dict[tuple[int, int, int], float] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
+        """Return surface energies in J/m^2 keyed by Miller label."""
         return {"surface_energies": {miller_key(miller): float(value) for miller, value in self.energies.items()}}
 
 
@@ -205,6 +213,7 @@ class PhononResult:
     force_constants: np.ndarray | None = None
 
     def to_dict(self) -> dict:
+        """Return the band structure as plain Python types (force constants are not included)."""
         return {
             "formula": self.formula,
             "labels_path": [list(segment) for segment in self.labels_path],
@@ -213,10 +222,12 @@ class PhononResult:
         }
 
     def to_json(self, path) -> str:
+        """Write :meth:`to_dict` to ``path`` as JSON and return the path."""
         return write_json(path, self.to_dict())
 
     @classmethod
     def from_json(cls, path) -> PhononResult:
+        """Read a result written by :meth:`to_json`."""
         data = read_json(path)
         return cls(
             distances=[np.asarray(d) for d in data["distances"]],
@@ -411,7 +422,7 @@ class TractionSeparationResult:
         """Write ``separation,traction`` columns (Angstrom, GPa), the packaged reference format."""
         return write_csv(path, dict(zip(self.CSV_COLUMNS, (self.midpoint_separations, self.tractions), strict=True)))
 
-    _LEGACY_KEYS = {
+    _LEGACY_KEYS: ClassVar[dict[str, str]] = {
         "separation": "separations",
         "energy": "energies",
         "midpoint_separation": "midpoint_separations",

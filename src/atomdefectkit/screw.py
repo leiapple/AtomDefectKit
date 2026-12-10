@@ -259,30 +259,31 @@ class ScrewDislocation(CalculatorWorkflow):
             **kwargs,
         )
 
+    @renamed_kwargs(disloc_center="center", steps="max_steps")
     def relax_dislocation_dipole(
         self,
         dislocation,
-        disloc_center=(0, 0, 0),
+        center=(0, 0, 0),
         fmax=0.01,
         optimizer="BFGS",
         logfile=None,
-        steps=None,
+        max_steps=None,
     ):
         """Build and relax a screw-dislocation dipole.
 
         Args:
             dislocation: Atomman dislocation object used to construct the dipole.
-            disloc_center: Dislocation center passed to ``dislocation.dipole``.
+            center: Dislocation center passed to ``dislocation.dipole``.
             fmax: Force convergence threshold.
             optimizer: ASE optimizer label.
             logfile: Optional optimizer logfile saved under ``working_dir``.
-            steps: Optional maximum number of optimizer steps.
+            max_steps: Optional maximum number of optimizer steps.
 
         Returns:
             tuple: Base atomman system and relaxed dislocation atomman system.
         """
         base_system, dislocation_dipole_ase, properties = self.build_dislocation_dipole_ase(
-            dislocation, disloc_center, sizemults=self.geometry.sizemults
+            dislocation, center, sizemults=self.geometry.sizemults
         )
         optimizer_name = normalize_optimizer_name(optimizer)
         if logfile is None:
@@ -292,14 +293,15 @@ class ScrewDislocation(CalculatorWorkflow):
             self.calculator,
             optimizer=optimizer_name,
             fmax=fmax,
-            steps=steps,
+            steps=max_steps,
             logfile=self.path(logfile),
         )
         relaxed_system = am.load("ase_Atoms", dislocation_dipole_ase, prop=properties)
         return base_system, relaxed_system
 
     @staticmethod
-    def build_dislocation_dipole_ase(dislocation, disloc_center=(0, 0, 0), sizemults=(7, 5.5, 1)):
+    @renamed_kwargs(disloc_center="center")
+    def build_dislocation_dipole_ase(dislocation, center=(0, 0, 0), sizemults=(7, 5.5, 1)):
         """Build an unrelaxed screw-dislocation dipole as an ASE structure.
 
         Keeping construction separate from relaxation allows alloy workflows to
@@ -307,7 +309,7 @@ class ScrewDislocation(CalculatorWorkflow):
         """
         base_system, dislocation_system = dislocation.dipole(
             sizemults=list(sizemults),
-            center=disloc_center,
+            center=center,
             centerscale=False,
             boxtilt=True,
             return_base_system=True,
@@ -330,7 +332,6 @@ class ScrewDislocation(CalculatorWorkflow):
         Returns:
             matplotlib.figure.Figure: The DD-map figure.
         """
-
         lattice_constant = dislocation.ucell.box.a
         burgers_vector = dislocation.dislsol.burgers
         burgers_length = self.geometry.burgers_magnitude(lattice_constant)

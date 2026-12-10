@@ -54,7 +54,7 @@ Creating a workflow from a model name
        working_dir="Test_V_upet",
    )
 
-   calc = workflow.get_calculator()
+   calc = workflow.calculator
 
 Using an existing ASE calculator
 --------------------------------

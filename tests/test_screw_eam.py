@@ -66,7 +66,7 @@ def w_setup(tmp_path_factory):
     for name, center in [("initial", [0, 0, 0]), ("final", [a0 * np.sqrt(6) / 3, 0, 0])]:
         dislocation = screw.create_dislocation_object()
         base_system, disl_system = screw.relax_dislocation_dipole(
-            dislocation, disloc_center=center, fmax=0.1, optimizer="FIRE", steps=200
+            dislocation, center=center, fmax=0.1, optimizer="FIRE", max_steps=200
         )
         screw.plot_differential_displacement_map(
             dislocation, base_system, disl_system, filename=f"dd_plot_{name}.png"

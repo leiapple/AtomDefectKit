@@ -57,7 +57,7 @@ def test_screw_001_relaxes_with_eam(tmp_path):
     start_energy = probe.get_potential_energy()
     start_fmax = np.linalg.norm(probe.get_forces(), axis=1).max()
 
-    relaxed = workflow.relax(fmax=0.05, steps=200)
+    relaxed = workflow.relax(fmax=0.05, max_steps=200)
 
     assert relaxed.get_potential_energy() < start_energy
     assert np.linalg.norm(relaxed.get_forces(), axis=1).max() < start_fmax

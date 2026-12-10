@@ -160,8 +160,8 @@ def test_traction_separation_adsorbate_is_configurable(tmp_path):
     decorated = workflow.add_hydrogen_sites(slab, 2, sites[:1], sites[1:])
 
     assert decorated.get_chemical_symbols().count("O") == 2
-    assert TractionSeparationWorkflow.count_surface_H(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
-    assert TractionSeparationWorkflow.count_surface_H(decorated, z_tol=1.6) == (0, 0)
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6) == (0, 0)
 
 
 def test_save_properties_reports_per_atom_values_and_generic_defects(tmp_path):

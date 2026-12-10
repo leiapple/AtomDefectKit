@@ -1,4 +1,4 @@
-"""Peierls-barrier NEB workflows for screw dislocations."""
+"""Peierls-barrier NEB between two dislocation configurations, and the screw-core trajectory."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from matscipy.elasticity import rotate_elastic_constants
 from atomdefectkit import plotting
 from atomdefectkit.materials import BCC_SCREW, ScrewDislocationGeometry
 from atomdefectkit.results import PeierlsBarrierResult
-from atomdefectkit.units import EV_TO_MEV
+from atomdefectkit.units import EV_PER_A3_TO_GPA, EV_TO_MEV
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import build_optimizer, normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -25,6 +26,12 @@ logger = logging.getLogger(__name__)
 #: reported per dislocation.
 DISLOCATIONS_PER_DIPOLE = 2
 
+#: Number of NEB images, endpoints included.
+DEFAULT_N_IMAGES = 11
+
+#: Model label used when none is given.
+DEFAULT_MODEL_LABEL = "MLIP"
+
 
 class PeierlsBarrier(CalculatorWorkflow):
     """Calculate a screw-dislocation Peierls barrier with a climbing-image NEB.
@@ -33,7 +40,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         initial_config: Relaxed initial dislocation cell.
         final_config: Relaxed final cell with the core one Peierls valley away.
         calculator: ASE-compatible calculator.
-        model_name: Model label stored on results and used in plot titles.
+        label: Model label stored on results and used in plot titles.
         n_images: Number of NEB images, endpoints included.
         optimizer: ASE optimizer label.
         working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
@@ -43,13 +50,14 @@ class PeierlsBarrier(CalculatorWorkflow):
             divided by it. Defaults to 2, for a dipole cell.
     """
 
+    @renamed_kwargs(model_name="label")
     def __init__(
         self,
         initial_config,
         final_config,
         calculator=None,
-        model_name="uMLFFs",
-        n_images=16,
+        label=DEFAULT_MODEL_LABEL,
+        n_images=DEFAULT_N_IMAGES,
         optimizer="FIRE",
         working_dir=".",
         geometry: ScrewDislocationGeometry | None = None,
@@ -64,7 +72,7 @@ class PeierlsBarrier(CalculatorWorkflow):
             )
         self.initial_config = initial_config
         self.final_config = final_config
-        self.model_name = model_name
+        self.label = label
         self.n_images = n_images
         self.calculator = calculator
         self.optimizer = normalize_optimizer_name(optimizer)
@@ -74,22 +82,35 @@ class PeierlsBarrier(CalculatorWorkflow):
         self.dislocation_count = int(dislocation_count)
         self.init_working_dir(working_dir, "screw_disloc")
 
-    def relax_initial_final(self, fmax=0.001, steps=10000):
-        for label, config in [("initial", self.initial_config), ("final", self.final_config)]:
+    @renamed_kwargs(steps="max_steps")
+    def relax_initial_final(self, fmax=0.001, max_steps=10000):
+        """Relax both endpoints in place, cell included (Frechet cell filter).
+
+        Logs go to ``initial_<optimizer>_relax.log`` and ``final_<optimizer>_relax.log``.
+
+        Args:
+            fmax: Force threshold in eV/Angstrom.
+            max_steps: Maximum optimizer steps per endpoint.
+
+        Returns:
+            float: Final minus initial energy in eV. A warning is logged if it
+            exceeds 1 meV, since equivalent Peierls valleys should be degenerate.
+        """
+        for name, config in [("initial", self.initial_config), ("final", self.final_config)]:
             relax(
                 config,
                 self.calculator,
                 optimizer=self.optimizer,
                 fmax=fmax,
-                steps=steps,
-                logfile=self.path(f"{label}_{self.optimizer.lower()}_relax.log"),
+                steps=max_steps,
+                logfile=self.path(f"{name}_{self.optimizer.lower()}_relax.log"),
                 cell_filter="frechet",
             )
 
-        E_diff = self.final_config.get_potential_energy() - self.initial_config.get_potential_energy()
-        if abs(E_diff) > 1e-3:
-            logger.warning("Initial and final energies differ by %.2f meV", E_diff * EV_TO_MEV)
-        return E_diff
+        energy_difference = self.final_config.get_potential_energy() - self.initial_config.get_potential_energy()
+        if abs(energy_difference) > 1e-3:
+            logger.warning("Initial and final energies differ by %.2f meV", energy_difference * EV_TO_MEV)
+        return energy_difference
 
     @staticmethod
     def _fix_pbc_issues(initial, final):
@@ -116,15 +137,38 @@ class PeierlsBarrier(CalculatorWorkflow):
         image.set_positions(interp_pos, apply_constraint=preserve_constraints)
         return image
 
+    @renamed_kwargs(steps="max_steps")
     def run_neb(
         self,
         fmax=0.001,
-        steps=10000,
+        max_steps=10000,
         spring_constant=0.5,
         preserve_constraints=False,
         remove_translation=True,
         require_same_cell=False,
     ):
+        """Run a climbing-image NEB between the two endpoints.
+
+        Images are interpolated linearly after unwrapping periodic jumps. The
+        optimizer log goes to ``neb_<optimizer>_relax.log`` and the images to
+        ``neb.traj`` in ``working_dir``; read the barrier with :meth:`compute_barrier`.
+
+        Args:
+            fmax: Force threshold in eV/Angstrom.
+            max_steps: Maximum optimizer steps.
+            spring_constant: NEB spring constant in eV/Angstrom^2.
+            preserve_constraints: Keep the endpoints' constraints on the images.
+            remove_translation: Remove the mean displacement between the endpoints
+                before interpolating.
+            require_same_cell: Require identical endpoint cells. If False, the
+                final cell is scaled to the initial one.
+
+        Returns:
+            list[ase.Atoms]: The relaxed NEB images.
+
+        Raises:
+            ValueError: If ``require_same_cell`` is True and the cells differ.
+        """
         initial = self.initial_config.copy()
         final = self.final_config.copy()
         if require_same_cell and not np.array_equal(
@@ -156,7 +200,7 @@ class PeierlsBarrier(CalculatorWorkflow):
             logfile=self.path(f"neb_{self.optimizer.lower()}_relax.log"),
             trajectory=self.path("neb.traj"),
         )
-        optimizer.run(fmax=fmax, steps=steps)
+        optimizer.run(fmax=fmax, steps=max_steps)
         return images
 
     def _read_images(self, trajectory="neb.traj"):
@@ -172,7 +216,7 @@ class PeierlsBarrier(CalculatorWorkflow):
 
         Returns:
             PeierlsBarrierResult: Energies relative to the lowest image, divided
-            by ``dislocation_count``, labelled with ``model_name``.
+            by ``dislocation_count``, labelled with ``label``.
         """
         images = self._read_images(trajectory)
         energies = []
@@ -185,12 +229,13 @@ class PeierlsBarrier(CalculatorWorkflow):
         return PeierlsBarrierResult(
             np.linspace(0.0, 1.0, len(images)),
             EV_TO_MEV * (energies - energies.min()) / self.dislocation_count,
-            label=self.model_name,
+            label=self.label,
         )
 
+    @renamed_kwargs(element="material")
     def plot_barrier(
         self,
-        element=None,
+        material=None,
         trajectory="neb.traj",
         write_poscar=True,
         save_csv=True,
@@ -203,7 +248,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         :func:`atomdefectkit.plotting.plot_peierls_barrier` with a mapping.
 
         Args:
-            element: Material name used in the plot title.
+            material: Material name used in the plot title.
             trajectory: NEB trajectory filename relative to ``working_dir``.
             write_poscar: Write each image to ``neb_<i>.poscar``.
             save_csv: Save ``reaction_coordinate,energy_meV_per_dislocation`` to ``csv_name``.
@@ -216,18 +261,19 @@ class PeierlsBarrier(CalculatorWorkflow):
         result = self.compute_barrier(trajectory, write_poscar=write_poscar)
         if save_csv:
             result.to_csv(self.path(csv_name))
-        where = f" in {element}" if element else ""
+        where = f" in {material}" if material else ""
         plotting.plot_peierls_barrier(
             result,
             self.path(figure_name),
-            title=f"Peierls barrier{where} ({self.model_name} + {self.optimizer})",
+            title=f"Peierls barrier{where} ({self.label} + {self.optimizer})",
         )
         return result
 
+    @renamed_kwargs(Cij="elastic_constants", a0_eq="lattice_constant")
     def core_trajectory(
         self,
-        Cij,
-        a0_eq,
+        elastic_constants,
+        lattice_constant,
         trajectory="neb.traj",
         slip_plane=None,
         slip_direction=None,
@@ -236,8 +282,8 @@ class PeierlsBarrier(CalculatorWorkflow):
         """Extract the screw-core trajectory from NEB image stresses.
 
         Args:
-            Cij: 6x6 elastic-constants array in Voigt notation.
-            a0_eq: Equilibrium lattice constant in Angstrom.
+            elastic_constants: 6x6 elastic constants in GPa (Voigt notation).
+            lattice_constant: Equilibrium lattice constant in Angstrom.
             trajectory: NEB trajectory filename relative to ``working_dir``.
             slip_plane: Slip-plane normal used for the rotated elastic constants.
                 Defaults to ``self.geometry.slip_plane``.
@@ -263,12 +309,12 @@ class PeierlsBarrier(CalculatorWorkflow):
         line_direction /= np.linalg.norm(line_direction)
 
         rotation = np.array([slip_direction, slip_plane, line_direction])
-        C6 = rotate_elastic_constants(np.asarray(Cij, dtype=float), rotation) * units.GPa
+        C6 = rotate_elastic_constants(np.asarray(elastic_constants, dtype=float), rotation) * units.GPa
 
         images = self._read_images(trajectory)
         delta_x_list = []
         delta_y_list = []
-        burgers_vector_magnitude = self.geometry.burgers_magnitude(a0_eq)
+        burgers_vector_magnitude = self.geometry.burgers_magnitude(lattice_constant)
 
         raw_rows = []
         for i, image in enumerate(images):
@@ -297,18 +343,19 @@ class PeierlsBarrier(CalculatorWorkflow):
                 {
                     "image_index": i,
                     "area_A2": area,
-                    "sigma_xx_GPa": stress[0, 0],
-                    "sigma_yy_GPa": stress[1, 1],
-                    "sigma_zz_GPa": stress[2, 2],
-                    "sigma_xy_GPa": stress[0, 1],
-                    "sigma_xz_GPa": stress[0, 2],
-                    "sigma_yz_GPa": stress[1, 2],
+                    # ASE stresses are in eV/Angstrom^3; report GPa as the column names say.
+                    "sigma_xx_GPa": stress[0, 0] * EV_PER_A3_TO_GPA,
+                    "sigma_yy_GPa": stress[1, 1] * EV_PER_A3_TO_GPA,
+                    "sigma_zz_GPa": stress[2, 2] * EV_PER_A3_TO_GPA,
+                    "sigma_xy_GPa": stress[0, 1] * EV_PER_A3_TO_GPA,
+                    "sigma_xz_GPa": stress[0, 2] * EV_PER_A3_TO_GPA,
+                    "sigma_yz_GPa": stress[1, 2] * EV_PER_A3_TO_GPA,
                     "delta_x_A": delta_x,
                     "delta_y_A": delta_y,
                 }
             )
 
-        path_length = self.geometry.peierls_distance(a0_eq)
+        path_length = self.geometry.peierls_distance(lattice_constant)
         x_values = np.arange(0.0, path_length, path_length / len(delta_y_list))
         y_values = -(np.asarray(delta_y_list) - delta_y_list[0]) / 2.0
 
@@ -330,10 +377,11 @@ class PeierlsBarrier(CalculatorWorkflow):
 
         return profile, pd.DataFrame(raw_rows)
 
+    @renamed_kwargs(Cij="elastic_constants", a0_eq="lattice_constant")
     def plot_core_trajectory(
         self,
-        Cij,
-        a0_eq,
+        elastic_constants,
+        lattice_constant,
         trajectory="neb.traj",
         slip_plane=None,
         slip_direction=None,
@@ -352,7 +400,8 @@ class PeierlsBarrier(CalculatorWorkflow):
             pandas.DataFrame: The core trajectory.
         """
         profile, stresses = self.core_trajectory(
-            Cij, a0_eq, trajectory=trajectory, slip_plane=slip_plane, slip_direction=slip_direction,
+            elastic_constants, lattice_constant, trajectory=trajectory,
+            slip_plane=slip_plane, slip_direction=slip_direction,
             use_stored_results=use_stored_results,
         )
         if save_csv:

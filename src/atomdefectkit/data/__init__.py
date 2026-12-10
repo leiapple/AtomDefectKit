@@ -19,7 +19,7 @@ new material only needs a new folder with a manifest; no code changes.
 from __future__ import annotations
 
 import json
-from functools import lru_cache
+from functools import cache
 from importlib import resources
 from pathlib import Path
 
@@ -47,7 +47,7 @@ def available_reference_materials() -> list[str]:
     )
 
 
-@lru_cache(maxsize=None)
+@cache
 def reference_manifest(material: str) -> dict | None:
     """Return the parsed manifest for ``material``, or ``None`` if it has no reference data."""
     manifest = _data_root().joinpath(material, MANIFEST_NAME)

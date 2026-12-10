@@ -1,3 +1,5 @@
+"""Readable error messages for unknown models and failed model loads."""
+
 import json
 
 from atomdefectkit.registry import MODEL_METADATA

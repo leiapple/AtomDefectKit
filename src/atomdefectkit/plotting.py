@@ -169,7 +169,7 @@ def plot_phonon_dispersion(result: PhononResult, save_path, title=None) -> str:
         title: Optional title; defaults to ``"<formula> phonon dispersion"``.
     """
     fig, ax = plt.subplots(figsize=(6, 4))
-    for distances, frequencies in zip(result.distances, result.frequencies):
+    for distances, frequencies in zip(result.distances, result.frequencies, strict=True):
         frequencies = np.asarray(frequencies)
         if frequencies.ndim == 1:
             frequencies = frequencies[:, None]

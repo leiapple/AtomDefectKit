@@ -41,10 +41,11 @@ from collections.abc import Iterable, Mapping
 
 import numpy as np
 
-from atomdefectkit import bulk, phonons, plotting, point_defects, surfaces
+from atomdefectkit import bulk, phonons, plotting, point_defects, stacking_fault, surfaces
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.data import miller_label
 from atomdefectkit.materials import Material, resolve_material
+from atomdefectkit.neb import DEFAULT_N_IMAGES, PeierlsBarrier
 from atomdefectkit.results import basic_properties_dict, to_jsonable, write_json
 from atomdefectkit.steps import (
     BenchmarkContext,
@@ -58,11 +59,6 @@ from atomdefectkit.utils.paths import safe_label
 from atomdefectkit.utils.progress import progress
 
 logger = logging.getLogger(__name__)
-
-#: Default sliding increments per stacking-fault label.
-DEFAULT_SF_NUM_STEPS = {"110": 20, "112": 40}
-DEFAULT_SF_LAYERS = 24
-
 
 def _skipped(reason: str) -> dict:
     progress(f"Skipping: {reason}")
@@ -78,9 +74,9 @@ def _skipped(reason: str) -> dict:
     "basic",
     options={
         "relax_fmax": 0.001,
-        "eos_scales": (0.95, 1.05, 40),
-        "surface_vacuum": 20.0,
-        "surface_layers": 8,
+        "eos_scales": bulk.DEFAULT_EOS_SCALE_RANGE,
+        "surface_vacuum": surfaces.DEFAULT_VACUUM,
+        "surface_layers": surfaces.DEFAULT_N_LAYERS,
     },
 )
 def basic_step(ctx: BenchmarkContext) -> dict:
@@ -141,7 +137,12 @@ def basic_step(ctx: BenchmarkContext) -> dict:
     return output
 
 
-@register_step("phonon", requires=("basic",), options={"displacement": 0.01, "npoints": 51})
+@register_step(
+    "phonon",
+    requires=("basic",),
+    options={"displacement": 0.01, "n_points": 51},
+    renamed_options={"npoints": "n_points"},
+)
 def phonon_step(ctx: BenchmarkContext) -> dict:
     """Phonon band structure along the prototype's band path."""
     path = ctx.material.prototype.phonon
@@ -155,7 +156,7 @@ def phonon_step(ctx: BenchmarkContext) -> dict:
         labels_path=path.labels_path,
         supercell_matrix=path.supercell_matrix,
         displacement=ctx.options["displacement"],
-        npoints=ctx.options["npoints"],
+        n_points=ctx.options["n_points"],
     )
     result.to_json(ctx.path("phonon_bands.json"))
     output = {
@@ -175,43 +176,46 @@ def phonon_step(ctx: BenchmarkContext) -> dict:
     "stacking_fault",
     requires=("basic",),
     options={
-        "num_steps": DEFAULT_SF_NUM_STEPS,
-        "default_num_steps": 20,
-        "layers": None,
+        "n_points": {},
+        "default_n_points": stacking_fault.DEFAULT_N_POINTS,
+        "n_layers": None,
         "fmax": 0.005,
-        "max_steps": 1000,
+        "max_steps": stacking_fault.DEFAULT_MAX_STEPS,
         "optimizer": "FIRE",
         "fix_normal": False,
         "write_xyz": True,
     },
+    renamed_options={"num_steps": "n_points", "default_num_steps": "default_n_points", "layers": "n_layers"},
 )
 def stacking_fault_step(ctx: BenchmarkContext) -> dict:
-    """Generalized stacking-fault curves for every slip system of the prototype."""
+    """Generalized stacking-fault curves for every slip system of the prototype.
+
+    Options ``n_points`` (per slip-system label) and ``n_layers`` override the
+    slip system's own ``n_points`` and ``layers``.
+    """
     slip_systems = ctx.material.prototype.stacking_faults
     if not slip_systems:
         return _skipped(f"no slip systems for {ctx.material.structure}")
     options = ctx.options
-    num_steps = {**DEFAULT_SF_NUM_STEPS, **(options["num_steps"] or {})}
+    n_points = options["n_points"] or {}
     a0 = ctx.results["basic"]["a0"]
     workflow = ctx.workflow.create_stacking_fault_workflow(
         atoms=ctx.results["basic"]["atoms"].copy(),
-        formula=ctx.material.id,
-        info=ctx.label,
+        material=ctx.material.id,
+        label=ctx.label,
         optimizer=options["optimizer"],
         working_dir=ctx.path("stacking_fault"),
     )
     output = {}
     for label, slip in slip_systems.items():
         progress(f"Running stacking fault calculation for ({label})")
-        curve = workflow.calculate(
-            a=slip.direction,
-            b=slip.transverse_direction,
-            miller=slip.plane,
-            distance=slip.translation_distance(a0),
-            layers=options["layers"] or slip.layers or DEFAULT_SF_LAYERS,
-            num_steps=num_steps.get(label, options["default_num_steps"]),
+        curve = workflow.calculate_slip_system(
+            slip,
+            a0,
+            n_layers=options["n_layers"],
+            n_points=n_points.get(label) or slip.n_points or options["default_n_points"],
             fmax=options["fmax"],
-            steps=options["max_steps"],
+            max_steps=options["max_steps"],
             fix_normal=options["fix_normal"],
             write_xyz=options["write_xyz"],
         )
@@ -263,7 +267,7 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
             optimizer=options["optimizer"],
         )
         results = workflow.run_pure_separation(
-            vacuum_values=np.linspace(0.0, options["max_separation"], options["n_separations"]),
+            separations=np.linspace(0.0, options["max_separation"], options["n_separations"]),
             write_xyz=options["write_xyz"],
             cell_optimizer=options["cell_optimizer"],
         )
@@ -283,12 +287,10 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
 @register_step(
     "screw",
     requires=("basic",),
-    options={"optimizer": "FIRE", "n_images": 11, "fmax": 0.005, "spring_constant": 0.1},
+    options={"optimizer": "FIRE", "n_images": DEFAULT_N_IMAGES, "fmax": 0.005, "spring_constant": 0.1},
 )
 def screw_step(ctx: BenchmarkContext) -> dict:
     """Screw-dislocation Peierls barrier (NEB) and core trajectory."""
-    from atomdefectkit.neb import PeierlsBarrier
-
     material = ctx.material
     if material.prototype.screw is None:
         return _skipped(f"no screw geometry for {material.structure}")
@@ -309,7 +311,7 @@ def screw_step(ctx: BenchmarkContext) -> dict:
             progress(f"Relaxing {name} screw-dislocation dipole")
             base_system, disl_system = screw.relax_dislocation_dipole(
                 dislocation,
-                disloc_center=center,
+                center=center,
                 fmax=options["fmax"],
                 optimizer=optimizer,
                 logfile=f"{name}_{optimizer.lower()}_dislocation_relax.log",
@@ -328,7 +330,7 @@ def screw_step(ctx: BenchmarkContext) -> dict:
         endpoints[0],
         endpoints[1],
         ctx.calculator,
-        model_name=ctx.label,
+        label=ctx.label,
         n_images=options["n_images"],
         optimizer=optimizer,
         working_dir=ctx.working_dir,
@@ -370,7 +372,7 @@ def run_benchmark(
     workflow: BasicProperties,
     material: Material | str,
     initial_a0: float | None = None,
-    label: str = "Calculated",
+    label: str = plotting.DEFAULT_LABEL,
     steps: Iterable[str] | None = None,
     step_options: Mapping[str, Mapping] | None = None,
     plot: bool = True,
@@ -388,7 +390,7 @@ def run_benchmark(
         steps: Steps to run; defaults to every registered step. Required steps
             (``basic`` for all built-in ones) are added automatically.
         step_options: Per-step option overrides, e.g.
-            ``{"stacking_fault": {"num_steps": {"110": 50}}}``. See
+            ``{"stacking_fault": {"n_points": {"110": 50}}}``. See
             ``atomdefectkit.steps.get_step(name).options`` for the options and defaults.
         plot: Write model-only figures to ``figures/``.
 

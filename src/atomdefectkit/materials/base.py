@@ -66,6 +66,7 @@ class SlipSystem:
         translation_fraction: Translation length in units of ``a0 * |direction|``.
         name: Label used in output paths and legends.
         layers: Default number of slab layers for a stacking-fault calculation.
+        n_points: Default number of sliding increments along the path.
     """
 
     plane: Miller
@@ -73,6 +74,7 @@ class SlipSystem:
     translation_fraction: float = 1.0
     name: str | None = None
     layers: int | None = None
+    n_points: int | None = None
 
     def __post_init__(self) -> None:
         plane = as_integer_triplet(self.plane, "plane")
@@ -83,6 +85,8 @@ class SlipSystem:
             raise ValueError("translation_fraction must be a positive finite number.")
         if self.layers is not None and self.layers < 1:
             raise ValueError("layers must be a positive integer.")
+        if self.n_points is not None and self.n_points < 1:
+            raise ValueError("n_points must be a positive integer.")
         object.__setattr__(self, "plane", plane)
         object.__setattr__(self, "direction", direction)
 
@@ -160,6 +164,7 @@ class PhononPath:
 
     @property
     def supercell_matrix(self) -> np.ndarray:
+        """Diagonal 3x3 supercell matrix built from ``supercell``."""
         return np.diag(self.supercell)
 
 
@@ -278,6 +283,7 @@ class DislocationGeometry:
 
     @property
     def can_dissociate(self) -> bool:
+        """Whether partial Burgers vectors are defined for this dislocation."""
         return self.partial_burgers is not None
 
     def burgers_magnitude(self, lattice_constant: float) -> float:
@@ -385,6 +391,7 @@ class Material:
 
     @property
     def structure(self) -> str:
+        """Name of the crystal prototype, e.g. ``"bcc"``."""
         return self.prototype.name
 
     def build(self, lattice_constant: float | None = None) -> Atoms:
@@ -393,6 +400,7 @@ class Material:
         return self.prototype.build(self.species, a0)
 
     def interstitial_species(self, site: InterstitialSite) -> str:
+        """Species placed at ``site``: its own species, else the first host species."""
         return site.species or self.species[0]
 
 

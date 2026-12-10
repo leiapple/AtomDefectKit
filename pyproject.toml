@@ -137,8 +137,21 @@ line-length = 120
 extend-exclude = ["demo", "docs"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
+select = ["E", "F", "W", "I", "D", "N", "B", "UP", "RUF"]
+ignore = [
+    "D105",    # magic methods are self-explanatory
+    "D107",    # __init__ arguments are documented in the class docstring
+    "N806",    # physics symbols such as C11, V0, B0 keep their conventional case
+    "UP038",   # isinstance(x, (A, B)) is clearer than A | B and faster
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Model metadata carries long, user-facing description strings.
 "src/atomdefectkit/models/*" = ["E501"]
+# Docstrings are required for the package only.
+"tests/*" = ["D", "RUF012"]  # ASE calculators declare implemented_properties as lists
+"scripts/*" = ["D"]
+"examples/*" = ["D"]

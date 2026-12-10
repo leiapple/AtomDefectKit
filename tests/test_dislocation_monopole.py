@@ -94,7 +94,7 @@ def test_relax_keeps_shell_fixed_and_lowers_energy(tmp_path):
     probe.calc = EMT()
     start = probe.get_potential_energy()
 
-    relaxed = workflow.relax(fmax=0.5, steps=20)
+    relaxed = workflow.relax(fmax=0.5, max_steps=20)
 
     assert relaxed.get_potential_energy() < start
     np.testing.assert_allclose(relaxed.positions[fixed], built.positions[fixed])

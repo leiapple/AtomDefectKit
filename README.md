@@ -114,7 +114,7 @@ def volume_per_atom(ctx):
 
 workflow = BasicProperties(model_name="mace", working_dir="Test_W_mace")
 run_benchmark(workflow, "W", steps=["volume_per_atom"],
-              step_options={"stacking_fault": {"num_steps": {"110": 30}}})
+              step_options={"stacking_fault": {"n_points": {"110": 30}}})
 ```
 
 ### Model registration note
