@@ -30,4 +30,4 @@ echo "Virtual environment: $UV_PROJECT_ENVIRONMENT"
 
 uv python install 3.11
 uv sync --extra "$MODEL"
-uv run --extra "$MODEL" python "$PROJECT_DIR/scripts/run_benchmark.py" --model "$MODEL" --material "$ELEMENTS"
+uv run --extra "$MODEL" atomdefectkit --model "$MODEL" --material "$ELEMENTS"

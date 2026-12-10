@@ -125,7 +125,6 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = [
     "eam: uses the EAM potentials in tests/data (slower; deselect with -m 'not eam')",
-    "neb: runs a NEB calculation (not run in CI; run locally with -m neb)",
 ]
 filterwarnings = [
     "ignore:'oneOf' deprecated - use 'one_of':DeprecationWarning:matplotlib\\._fontconfig_pattern",

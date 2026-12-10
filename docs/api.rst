@@ -65,31 +65,24 @@ Core workflows
 
 .. automodule:: atomdefectkit.b2
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.basic_properties
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.screw
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.dislocation
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.neb
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.stacking_fault
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.traction_separation
    :members:
-   :undoc-members:
 
 Shared helpers
 --------------
@@ -103,6 +96,24 @@ Shared helpers
 .. automodule:: atomdefectkit.utils.optimizers
    :members:
 
+.. automodule:: atomdefectkit.utils.paths
+   :members:
+
+.. automodule:: atomdefectkit.utils.eam
+   :members:
+
+.. automodule:: atomdefectkit.utils.calculators
+   :members:
+
+.. automodule:: atomdefectkit.utils.deprecation
+   :members:
+
+Command line
+------------
+
+.. automodule:: atomdefectkit.cli
+   :members: main, parse_args
+
 Registry helpers
 ----------------
 
@@ -111,8 +122,6 @@ Registry helpers
 
 .. automodule:: atomdefectkit.model_discovery
    :members:
-   :undoc-members:
 
 .. automodule:: atomdefectkit.registry
    :members:
-   :undoc-members:
