@@ -6,14 +6,13 @@ from ase.calculators.calculator import Calculator, all_changes
 
 import atomdefectkit
 from atomdefectkit.b2 import (
-    EV_PER_ANGSTROM3_TO_GPA,
     B2Crystal,
-    B2SlipSystem,
     B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
-from atomdefectkit.stacking_fault import StackingFaultWorkflow
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
+from atomdefectkit.materials import SlipSystem
+from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, EV_PER_A3_TO_GPA
 
 
 def test_b2_workflow_is_public_api():
@@ -36,7 +35,7 @@ def test_b2_crystal_rejects_identical_species():
 
 
 def test_slip_system_derives_second_in_plane_vector_and_burgers_length():
-    slip = B2SlipSystem(
+    slip = SlipSystem(
         plane=(0, 1, 1),
         direction=(1, 0, 0),
         translation_fraction=1.0,
@@ -48,7 +47,7 @@ def test_slip_system_derives_second_in_plane_vector_and_burgers_length():
 
 def test_slip_direction_must_lie_in_plane():
     with pytest.raises(ValueError, match="must lie"):
-        B2SlipSystem(plane=(1, 1, 0), direction=(1, 0, 0))
+        SlipSystem(plane=(1, 1, 0), direction=(1, 0, 0))
 
 
 def test_peierls_stress_distinguishes_amplitude_from_full_barrier():
@@ -65,7 +64,7 @@ def test_peierls_stress_distinguishes_amplitude_from_full_barrier():
         energy_definition="peak_to_valley",
     )
 
-    assert amplitude_stress == pytest.approx(2.0 * np.pi * EV_PER_ANGSTROM3_TO_GPA)
+    assert amplitude_stress == pytest.approx(2.0 * np.pi * EV_PER_A3_TO_GPA)
     assert barrier_stress == pytest.approx(0.5 * amplitude_stress)
 
 
@@ -73,9 +72,9 @@ def test_b2_workflow_passes_crystallographic_gamma_line(monkeypatch, tmp_path):
     captured = {}
 
     class DummyStackingFault:
-        def stacking_fault(self, **kwargs):
+        def calculate(self, **kwargs):
             captured.update(kwargs)
-            return (np.array([0.0, 0.1, 0.0]) * EV_PER_A2_TO_J_PER_M2).tolist()
+            return StackingFaultCurve.from_arrays([0.0, 0.5, 1.0], np.array([0.0, 0.1, 0.0]) * EV_PER_A2_TO_J_PER_M2)
 
     workflow = B2Workflow(
         B2Crystal(("Ni", "Al"), lattice_constant=2.88),
@@ -87,7 +86,7 @@ def test_b2_workflow_passes_crystallographic_gamma_line(monkeypatch, tmp_path):
         "create_stacking_fault_workflow",
         lambda **kwargs: DummyStackingFault(),
     )
-    slip = B2SlipSystem(
+    slip = SlipSystem(
         plane=(0, 1, 1),
         direction=(1, 0, 0),
         name="011_100",
@@ -130,16 +129,16 @@ def test_offset_gamma_path_retains_absolute_reference(monkeypatch, tmp_path):
     captured = {}
 
     class DummyStackingFault:
-        def stacking_fault(self, **kwargs):
+        def calculate(self, **kwargs):
             captured.update(kwargs)
-            return (np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2).tolist()
+            return StackingFaultCurve.from_arrays([0.0, 0.5, 1.0], np.array([0.08, 0.04, 0.08]) * EV_PER_A2_TO_J_PER_M2)
 
     workflow = B2Workflow(B2Crystal(("Al", "Ni"), 2.88),
                           calculator=Calculator(), working_dir=tmp_path)
     monkeypatch.setattr(workflow.properties, "create_stacking_fault_workflow",
                         lambda **kwargs: DummyStackingFault())
     energies = workflow.calculate_gamma_line(
-        B2SlipSystem((1, 1, 0), (-1, 1, 0), name="110_transverse"),
+        SlipSystem((1, 1, 0), (-1, 1, 0), name="110_transverse"),
         initial_translation=(0, 0, 0.5),
     )
     assert np.allclose(captured["initial_shift"], [0, 1.44, 0])
@@ -168,10 +167,10 @@ def test_shifted_stacking_fault_uses_unfaulted_reference_in_j_per_m2(monkeypatch
         return structure
 
     monkeypatch.setattr(workflow, "_relax", attach_calculator)
-    energies = workflow.stacking_fault(
+    energies = workflow.calculate(
         a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=1.0,
         num_steps=2, initial_shift=(0.4, 0, 0), write_xyz=False,
-    )
+    ).energies
     # Two shifted atoms, area=4 A^2: retain the initial fault's 0.2 eV/A^2.
     assert np.allclose(energies, np.array([0.2, 0.45, 0.7]) * EV_PER_A2_TO_J_PER_M2)
 

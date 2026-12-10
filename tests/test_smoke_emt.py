@@ -13,8 +13,8 @@ from ase.build import bulk
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties, StackingFaultWorkflow, TractionSeparationWorkflow
-from atomdefectkit.benchmarks import run_bcc_benchmark
-from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier
+from atomdefectkit.benchmarks import run_benchmark
+from atomdefectkit.neb import PeierlsBarrier
 
 
 @pytest.fixture
@@ -64,12 +64,10 @@ def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(t
     kwargs = dict(a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False)
 
     curve = workflow.calculate(**kwargs)
-    energies = workflow.stacking_fault(**kwargs)
 
     assert curve.label == "EMT"
     assert np.allclose(curve.displacements, [0.0, 0.5, 1.0])
     assert curve.energies[0] == 0.0
-    assert energies == pytest.approx(curve.energies.tolist())
     assert not list(tmp_path.glob("*.out")) and not list(tmp_path.glob("*.png")) and not list(tmp_path.glob("*.txt"))
 
 
@@ -110,7 +108,7 @@ def test_neb_pbc_unwrap_matches_brute_force_search():
     final.positions += rng.normal(scale=0.3, size=(20, 3))
     final.wrap()
 
-    unwrapped = BCCScrewDislocPeierlsBarrier._fix_pbc_issues(initial, final)
+    unwrapped = PeierlsBarrier._fix_pbc_issues(initial, final)
 
     expected = final.get_positions()
     for i, vec in enumerate(final.positions - initial.positions):
@@ -122,14 +120,14 @@ def test_neb_pbc_unwrap_matches_brute_force_search():
 
 def test_benchmark_rejects_unknown_steps(cu_workflow):
     with pytest.raises(ValueError, match="Unknown benchmark step 'not-a-step'"):
-        run_bcc_benchmark(cu_workflow, "Nb", steps=["basic", "not-a-step"])
+        run_benchmark(cu_workflow, "Nb", steps=["basic", "not-a-step"])
 
 
 def test_benchmark_basic_step_runs_end_to_end(tmp_path):
     # EMT has no BCC parameters, so this only checks that the pipeline runs.
     workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
 
-    results = run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, label="EMT", steps=["basic"])
+    results = run_benchmark(workflow, "Cu", initial_a0=2.87, label="EMT", steps=["basic"])
 
     saved = json.loads((tmp_path / "basic_properties.json").read_text())
     summary = json.loads((tmp_path / "results.json").read_text())
@@ -147,7 +145,7 @@ def test_benchmark_basic_step_runs_end_to_end(tmp_path):
 def test_benchmark_without_plots_writes_no_figures(tmp_path):
     workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
 
-    run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
+    run_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
                       step_options={"basic": {"eos_scales": (0.97, 1.03, 7)}})
 
     assert not (tmp_path / "figures").exists()

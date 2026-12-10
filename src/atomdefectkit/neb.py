@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 
 import numpy as np
 import pandas as pd
@@ -55,16 +54,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         working_dir=".",
         geometry: ScrewDislocationGeometry | None = None,
         dislocation_count: int = DISLOCATIONS_PER_DIPOLE,
-        *,
-        calc=None,
-        Nreplica=None,
     ):
-        if calc is not None:
-            warnings.warn("'calc' is deprecated; use 'calculator'.", DeprecationWarning, stacklevel=2)
-            calculator = calc if calculator is None else calculator
-        if Nreplica is not None:
-            warnings.warn("'Nreplica' is deprecated; use 'n_images'.", DeprecationWarning, stacklevel=2)
-            n_images = Nreplica
         if len(initial_config) != len(final_config):
             raise ValueError("Initial and final NEB configurations must have equal atom counts.")
         if initial_config.get_chemical_symbols() != final_config.get_chemical_symbols():
@@ -83,11 +73,6 @@ class PeierlsBarrier(CalculatorWorkflow):
             raise ValueError("dislocation_count must be a positive integer.")
         self.dislocation_count = int(dislocation_count)
         self.init_working_dir(working_dir, "screw_disloc")
-
-    @property
-    def Nreplica(self):  # noqa: N802 - kept for backward compatibility
-        """Deprecated alias of ``n_images``."""
-        return self.n_images
 
     def relax_initial_final(self, fmax=0.001, steps=10000):
         for label, config in [("initial", self.initial_config), ("final", self.final_config)]:
@@ -375,7 +360,3 @@ class PeierlsBarrier(CalculatorWorkflow):
             stresses.to_csv(self.path(stress_csv_name), index=False)
         plotting.plot_core_trajectory(profile, self.path(figure_name))
         return profile
-
-
-#: Backward-compatible name of :class:`PeierlsBarrier`.
-BCCScrewDislocPeierlsBarrier = PeierlsBarrier

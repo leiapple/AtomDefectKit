@@ -16,7 +16,8 @@ import numpy as np
 from ase.data import atomic_numbers
 from ase.geometry import find_mic, wrap_positions
 
-from atomdefectkit.materials import Material, ScrewDislocationGeometry, bcc_material, resolve_material
+from atomdefectkit.materials import Material, ScrewDislocationGeometry, resolve_material
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -149,17 +150,18 @@ class ScrewDislocation(CalculatorWorkflow):
         material: :class:`~atomdefectkit.materials.Material` or a registered
             material id. An unregistered element symbol is treated as BCC.
         lattice_constant: Relaxed lattice constant in Angstrom.
-        elastic_constant: 6x6 elastic constants in GPa (Voigt notation).
+        elastic_constants: 6x6 elastic constants in GPa (Voigt notation).
         calculator: ASE-compatible calculator.
         working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
         geometry: Screw geometry. Defaults to ``material.prototype.screw``.
     """
 
+    @renamed_kwargs(element="material", elastic_constant="elastic_constants")
     def __init__(
         self,
         material: Material | str,
         lattice_constant,
-        elastic_constant,
+        elastic_constants,
         calculator,
         working_dir=".",
         geometry: ScrewDislocationGeometry | None = None,
@@ -173,7 +175,7 @@ class ScrewDislocation(CalculatorWorkflow):
             )
         self.element = self.material.formula
         self.a0 = lattice_constant
-        self.cij = np.array(elastic_constant, dtype=float, copy=True)
+        self.cij = np.array(elastic_constants, dtype=float, copy=True)
         if self.cij[3, 3] < 0.0:
             warnings.warn(
                 f"Calculated C_44={self.cij[3, 3]:.6g} GPa is negative; "
@@ -364,16 +366,3 @@ class ScrewDislocation(CalculatorWorkflow):
         plt.title(f"DD map: {self.element}")
         plt.savefig(filename, dpi=300)
         return plt.gcf()
-
-
-class BCCScrewDislocation(ScrewDislocation):
-    """1/2<111>{110} screw dislocation in a BCC metal, selected by element symbol."""
-
-    def __init__(self, element, lattice_constant, elastic_constant, calculator, working_dir="."):
-        super().__init__(
-            bcc_material(element, lattice_constant),
-            lattice_constant=lattice_constant,
-            elastic_constant=elastic_constant,
-            calculator=calculator,
-            working_dir=working_dir,
-        )

@@ -13,7 +13,7 @@ Current components:
 - B2 gamma lines and Peierls barriers
 - a benchmark step registry and a command-line driver, plus DFT comparison
 - NEB-based Peierls barrier workflow
-- PACE training-log analysis and benchmark plotting
+- benchmark plotting and comparison with packaged DFT data
 - stacking-fault and traction-separation curve containers
 
 ### Package layout
@@ -173,7 +173,7 @@ uv sync --extra grace
 uv run --extra grace python scripts/run_benchmark.py --model grace
 
 uv sync --extra eqv3
-uv run --extra eqv3 python scripts/run_test_eqv3_adsorption.py --model-name eqV3-omat24-gradient
+uv run --extra eqv3 python examples/eqv3_adsorption.py --model-name eqV3-omat24-gradient
 ```
 
 Once published to PyPI, install one backend extra in a fresh environment:

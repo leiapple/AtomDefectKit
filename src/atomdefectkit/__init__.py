@@ -3,7 +3,6 @@
 from atomdefectkit.b2 import (
     B2Crystal,
     B2PeierlsBarrier,
-    B2SlipSystem,
     B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
@@ -37,7 +36,6 @@ from atomdefectkit.traction_separation import (
 __all__ = [
     "B2Crystal",
     "B2PeierlsBarrier",
-    "B2SlipSystem",
     "B2Workflow",
     "estimate_sinusoidal_peierls_stress",
     "MODEL_METADATA",

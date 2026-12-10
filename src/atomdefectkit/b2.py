@@ -20,12 +20,6 @@ from atomdefectkit.results import PeierlsBarrierResult
 from atomdefectkit.stacking_fault import StackingFaultCurve
 from atomdefectkit.units import EV_PER_A3_TO_GPA, J_TO_MJ
 
-#: Kept for backward compatibility; use ``atomdefectkit.units.EV_PER_A3_TO_GPA``.
-EV_PER_ANGSTROM3_TO_GPA = EV_PER_A3_TO_GPA
-
-#: B2 slip translations use the shared :class:`atomdefectkit.materials.SlipSystem`.
-B2SlipSystem = SlipSystem
-
 
 @dataclass(frozen=True)
 class B2Crystal:
@@ -164,7 +158,7 @@ class B2Workflow:
 
     @property
     def calculator(self):
-        return self.properties.get_calculator()
+        return self.properties.calculator
 
     def build_bulk(self, repetitions: Sequence[int] = (1, 1, 1)) -> Atoms:
         return self.crystal.build(repetitions)
@@ -190,7 +184,7 @@ class B2Workflow:
 
     def calculate_gamma_line(
         self,
-        slip_system: B2SlipSystem,
+        slip_system: SlipSystem,
         *,
         lattice_constant: float | None = None,
         layers: int | None = None,
@@ -233,7 +227,7 @@ class B2Workflow:
             info=label,
             working_dir=self.working_dir / "gamma_lines" / directory_label,
         )
-        return workflow.stacking_fault(
+        return workflow.calculate(
             a=slip_system.direction,
             b=slip_system.transverse_direction,
             miller=slip_system.plane,
@@ -245,7 +239,7 @@ class B2Workflow:
             fix_normal=fix_normal,
             write_xyz=write_xyz,
             initial_shift=initial_shift,
-        )
+        ).energies.tolist()
 
     def plot_gamma_lines(
         self,
@@ -289,7 +283,7 @@ class B2Workflow:
 
     def calculate_gamma_lines(
         self,
-        slip_systems: Sequence[B2SlipSystem],
+        slip_systems: Sequence[SlipSystem],
         **kwargs,
     ) -> dict[str, list[float]]:
         """Calculate several gamma lines and create one comparison figure."""

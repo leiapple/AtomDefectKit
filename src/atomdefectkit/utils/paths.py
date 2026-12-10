@@ -69,17 +69,7 @@ class WorkingDirectoryMixin:
 class CalculatorWorkflow(WorkingDirectoryMixin):
     """Base class for workflows that hold an ASE calculator and an output directory.
 
-    Subclasses store the calculator on ``self.calculator``. ``self.calc`` is kept
-    as an alias for backward compatibility.
+    Subclasses store the calculator on ``self.calculator``.
     """
 
     calculator = None
-
-    @property
-    def calc(self):
-        """Alias of ``self.calculator``."""
-        return self.calculator
-
-    @calc.setter
-    def calc(self, value):
-        self.calculator = value

@@ -11,7 +11,6 @@ from atomdefectkit.data import (
     available_reference_materials,
     reference_file,
     reference_manifest,
-    reference_path,
 )
 from atomdefectkit.materials import available_materials, get_material
 
@@ -53,19 +52,6 @@ def test_missing_reference_data_returns_none():
     assert reference_file("V", "stacking_fault", "123") is None
     with pytest.raises(KeyError, match="Unknown reference-data kind"):
         reference_file("V", "not-a-kind")
-
-
-def test_legacy_reference_path_maps_old_file_names():
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("stacking_fault", "V_110.csv") == reference_file("V", "stacking_fault", "110")
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("basic_properties", "dft_W.json") == reference_file("W", "basic_properties")
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("traction_separation", "ts_Nb_110.csv") == reference_file(
-            "Nb", "traction_separation", "110"
-        )
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("peierls_barrier", "Ta_bcc_VASP.csv") == reference_file("Ta", "peierls_barrier")
 
 
 def test_packaged_112_curves_are_stored_in_workflow_order():

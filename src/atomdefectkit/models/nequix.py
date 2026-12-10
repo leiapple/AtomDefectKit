@@ -28,9 +28,7 @@ def _build(params, device):
     """Import and build the Nequix MLIP."""
     from nequix.calculator import NequixCalculator
 
-    model_name = params.get("model_task", "omat")
-    if model_name is not None:
-        model_name = f"nequix-{model_name}-1"
+    model_name = f"nequix-{params.get('model_task', 'omat')}-1"
     calc = NequixCalculator(
         model_name,
         model_path=params.get("model_path", None),

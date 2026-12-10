@@ -200,10 +200,6 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             )
         )
 
-    def _prepare_slab(self, slab):
-        """Apply workflow-specific changes before relaxing the reference slab."""
-        return slab
-
     def calculate(
         self,
         a,
@@ -266,7 +262,6 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             maxatoms=None,
         )
         rotate(slab, a, (1, 0, 0), b, (0, 1, 0), center=(0, 0, 0))
-        slab = self._prepare_slab(slab)
         slab = self._relax(slab, fmax=fmax, steps=steps, logfile="stacking_fault_slab_relax.log")
         slab.center(vacuum=10.0, axis=2)
 
@@ -321,11 +316,3 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         coords = np.linspace(0, 1, len(energies))
 
         return StackingFaultCurve.from_arrays(coords, energies, label=self.info)
-
-    def stacking_fault(self, *args, **kwargs) -> list[float]:
-        """Calculate a stacking-fault curve and return its energies in J/m^2.
-
-        Takes the same arguments as :meth:`calculate`, which also returns the
-        reaction coordinate.
-        """
-        return self.calculate(*args, **kwargs).energies.tolist()

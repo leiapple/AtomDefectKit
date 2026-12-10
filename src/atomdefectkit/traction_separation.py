@@ -177,10 +177,6 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             )
         return slab
 
-    def build_bcc_slab(self):
-        """Deprecated alias of :meth:`build_slab`."""
-        return self.build_slab()
-
     @staticmethod
     def make_gap_from_base(slab, vac):
         """Open a cleavage gap by extending the cell and shifting the top half.
@@ -536,19 +532,11 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         self._write_outputs(results)
         return results
 
-    def run_coverage_scan(self, *args, **kwargs):
-        """Backward-compatible alias for ``run_h_separation``.
-
-        Returns:
-            dict: Results dictionary returned by ``run_h_separation``.
-        """
-        return self.run_h_separation(*args, **kwargs)
-
     def _write_outputs(self, results):
         """Write text summaries and plots for a completed H-coverage scan.
 
         Args:
-            results: Results dictionary returned by ``run_coverage_scan``.
+            results: Results dictionary returned by ``run_h_separation``.
         """
         ts_txt = self.path("TS_curves_with_effective_coverage.txt")
         with open(ts_txt, "w", encoding="utf-8") as file:

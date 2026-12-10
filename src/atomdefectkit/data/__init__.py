@@ -19,8 +19,6 @@ new material only needs a new folder with a manifest; no code changes.
 from __future__ import annotations
 
 import json
-import re
-import warnings
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
@@ -102,41 +100,3 @@ def reference_file(material: str | None, kind: str, label=None) -> Path | None:
     if packaged.is_file():
         return Path(str(packaged))
     return None
-
-
-#: Pre-0.2 file names inside the old per-kind folders, mapped to the new layout.
-_LEGACY_PATTERNS = {
-    "basic_properties": re.compile(r"^dft_(?P<material>\w+)\.json$"),
-    "stacking_fault": re.compile(r"^(?P<material>[A-Za-z]+)_(?P<label>\d+)\.csv$"),
-    "traction_separation": re.compile(r"^ts_(?P<material>[A-Za-z]+)_(?P<label>\d+)\.csv$"),
-    "peierls_barrier": re.compile(r"^(?P<material>[A-Za-z]+)_bcc_VASP\.csv$"),
-}
-
-
-def reference_path(kind: str, filename: str) -> Path | None:
-    """Look up a reference file by its pre-0.2 file name.
-
-    .. deprecated::
-        Use :func:`reference_file` with a material id and label instead.
-
-    Args:
-        kind: Reference-data kind, one of :data:`REFERENCE_KINDS`.
-        filename: Old-style file name, e.g. ``"V_110.csv"`` or ``"dft_V.json"``.
-
-    Returns:
-        Path | None: Path to the packaged file, or ``None`` if it is missing.
-
-    Raises:
-        KeyError: If ``kind`` is not a known reference-data kind.
-    """
-    warnings.warn(
-        "reference_path(kind, filename) is deprecated; use reference_file(material, kind, label).",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    if kind not in _LEGACY_PATTERNS:
-        raise KeyError(f"Unknown reference-data kind {kind!r}. Choose from {REFERENCE_KINDS}.")
-    match = _LEGACY_PATTERNS[kind].match(filename)
-    if match is None:
-        return None
-    return reference_file(match["material"], kind, match.groupdict().get("label"))

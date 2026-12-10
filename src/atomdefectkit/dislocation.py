@@ -30,6 +30,7 @@ from atomdefectkit.materials import (
     Material,
     resolve_material,
 )
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -70,18 +71,19 @@ class DislocationMonopole(CalculatorWorkflow):
     Args:
         material: :class:`~atomdefectkit.materials.Material` or a registered id, e.g. ``"NiAl"``.
         lattice_constant: Relaxed lattice constant in Angstrom.
-        elastic_constant: 6x6 elastic constants in GPa (Voigt notation), cubic.
+        elastic_constants: 6x6 elastic constants in GPa (Voigt notation), cubic.
         calculator: ASE-compatible calculator.
         geometry: A :class:`~atomdefectkit.materials.DislocationGeometry` or the
             name of one in ``material.prototype.dislocations``, e.g. ``"edge_-111_110"``.
         working_dir: Base output directory; outputs go to ``dislocation/<name>/`` below it.
     """
 
+    @renamed_kwargs(elastic_constant="elastic_constants")
     def __init__(
         self,
         material: Material | str,
         lattice_constant: float,
-        elastic_constant,
+        elastic_constants,
         calculator,
         geometry: DislocationGeometry | str,
         working_dir=".",
@@ -99,7 +101,7 @@ class DislocationMonopole(CalculatorWorkflow):
             raise TypeError(f"geometry must be a DislocationGeometry or a name, got {type(geometry).__name__}.")
         self.geometry = geometry
         self.a0 = float(lattice_constant)
-        self.cij = np.array(elastic_constant, dtype=float, copy=True)
+        self.cij = np.array(elastic_constants, dtype=float, copy=True)
         self.calculator = calculator
         self.base_system = None
         self.disl_system = None

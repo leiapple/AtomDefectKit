@@ -45,14 +45,7 @@ import numpy as np
 from atomdefectkit import bulk, phonons, plotting, point_defects, surfaces
 from atomdefectkit.basic_properties import BasicProperties
 from atomdefectkit.data import miller_label
-from atomdefectkit.materials import (
-    BCC,
-    BCC_INITIAL_A0,
-    BCC_PHONON,
-    Material,
-    bcc_material,
-    resolve_material,
-)
+from atomdefectkit.materials import Material, resolve_material
 from atomdefectkit.results import basic_properties_dict, write_json
 from atomdefectkit.steps import (
     BenchmarkContext,
@@ -65,20 +58,6 @@ from atomdefectkit.steps import step_options as merge_step_options
 from atomdefectkit.utils.progress import progress
 
 logger = logging.getLogger(__name__)
-
-# Backward-compatible names; the values now live in ``atomdefectkit.materials.bcc``.
-BCC_INTERSTITIALS = {
-    name: {"position": [list(p) for p in site.position] if site.dumbbell else list(site.position),
-           "dumbbell": site.dumbbell}
-    for name, site in BCC.interstitials.items()
-}
-BCC_SPECIAL_POINTS = dict(BCC_PHONON.special_points)
-BCC_PHONON_PATH = BCC_PHONON.labels_path
-BCC_STACKING_FAULTS = {
-    label: {"a": slip.direction, "b": slip.transverse_direction, "miller": slip.plane, "layers": slip.layers}
-    for label, slip in BCC.stacking_faults.items()
-}
-BCC_TS_SURFACES = list(BCC.traction_surfaces)
 
 #: Default sliding increments per stacking-fault label.
 DEFAULT_SF_NUM_STEPS = {"110": 20, "112": 40}
@@ -332,7 +311,7 @@ def screw_step(ctx: BenchmarkContext) -> dict:
 
     progress("Creating screw-dislocation workflow")
     screw = ctx.workflow.create_screw_dislocation_workflow(
-        material, lattice_constant=a0, elastic_constant=cij, working_dir=ctx.working_dir
+        material, lattice_constant=a0, elastic_constants=cij, working_dir=ctx.working_dir
     )
     try:
         endpoints = []
@@ -394,10 +373,6 @@ def screw_step(ctx: BenchmarkContext) -> dict:
     return output
 
 
-#: Built-in benchmark steps, in the order they run.
-ALL_STEPS = ("basic", "phonon", "stacking_fault", "traction_separation", "screw")
-
-
 # ----------------------------------------------------------------------
 # Runner
 # ----------------------------------------------------------------------
@@ -432,9 +407,6 @@ def run_benchmark(
     steps: Iterable[str] | None = None,
     step_options: Mapping[str, Mapping] | None = None,
     plot: bool = True,
-    *,
-    sf_num_steps: dict | None = None,
-    ts_cell_optimizer: str | None = None,
 ) -> dict:
     """Run benchmark steps for one material and write their outputs.
 
@@ -452,8 +424,6 @@ def run_benchmark(
             ``{"stacking_fault": {"num_steps": {"110": 50}}}``. See
             ``atomdefectkit.steps.get_step(name).options`` for the options and defaults.
         plot: Write model-only figures to ``figures/``.
-        sf_num_steps: Shortcut for ``step_options["stacking_fault"]["num_steps"]``.
-        ts_cell_optimizer: Shortcut for ``step_options["traction_separation"]["cell_optimizer"]``.
 
     Returns:
         dict: Each step's return value keyed by step name. ``results.json`` holds
@@ -465,10 +435,6 @@ def run_benchmark(
     material = resolve_material(material, initial_a0)
     order = resolve_steps(available_steps() if steps is None else list(steps))
     overrides = {name: dict(values) for name, values in (step_options or {}).items()}
-    if sf_num_steps is not None:
-        overrides.setdefault("stacking_fault", {})["num_steps"] = sf_num_steps
-    if ts_cell_optimizer is not None:
-        overrides.setdefault("traction_separation", {})["cell_optimizer"] = ts_cell_optimizer
     options = merge_step_options(order, overrides)
 
     progress(
@@ -497,46 +463,7 @@ def run_benchmark(
     return ctx.results
 
 
-def run_bcc_benchmark(
-    workflow: BasicProperties,
-    element: str,
-    initial_a0: float | None = None,
-    label: str = "Calculated",
-    steps: Iterable[str] | None = None,
-    step_options: Mapping[str, Mapping] | None = None,
-    plot: bool = True,
-    *,
-    sf_num_steps: dict | None = None,
-    ts_cell_optimizer: str | None = None,
-) -> dict:
-    """Run the benchmark for a BCC element; see :func:`run_benchmark`.
-
-    Args:
-        workflow: ``BasicProperties`` workflow holding the calculator and output directory.
-        element: Element symbol. Registered BCC metals default to their packaged
-            ``initial_a0``; other elements need ``initial_a0``.
-        initial_a0: Initial lattice-parameter guess in Angstrom.
-        label: Model label.
-        steps: Steps to run; defaults to every registered step.
-        step_options: Per-step option overrides.
-        plot: Write model-only figures.
-    """
-    return run_benchmark(
-        workflow,
-        bcc_material(element, initial_a0),
-        label=label,
-        steps=steps,
-        step_options=step_options,
-        plot=plot,
-        sf_num_steps=sf_num_steps,
-        ts_cell_optimizer=ts_cell_optimizer,
-    )
-
-
 __all__ = [
-    "ALL_STEPS",
-    "BCC_INITIAL_A0",
-    "run_bcc_benchmark",
     "run_benchmark",
     "safe_label",
 ]
