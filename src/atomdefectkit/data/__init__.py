@@ -19,6 +19,7 @@ new material only needs a new folder with a manifest; no code changes.
 from __future__ import annotations
 
 import json
+import warnings
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -26,12 +27,30 @@ from pathlib import Path
 #: Reference-data kinds used by the workflows.
 REFERENCE_KINDS = ("basic_properties", "stacking_fault", "traction_separation", "peierls_barrier")
 
+#: CSV columns of each tabular kind. The result classes in :mod:`atomdefectkit.results`
+#: write the same columns (``CSV_COLUMNS``), so model output and reference data
+#: can be read with one reader.
+REFERENCE_COLUMNS = {
+    "stacking_fault": ("reaction_coordinate", "energy_J_per_m2"),
+    "traction_separation": ("separation", "traction"),
+    "peierls_barrier": ("reaction_coordinate", "energy_meV_per_dislocation"),
+}
+
 MANIFEST_NAME = "manifest.json"
 
 
-def miller_label(miller) -> str:
-    """Return the filename label for a Miller index, e.g. ``(1, -1, 0) -> "110"``."""
+def miller_file_label(miller) -> str:
+    """Return the file-name label for a Miller index, e.g. ``(1, -1, 0) -> "110"``.
+
+    Signs are dropped; for JSON keys use :func:`atomdefectkit.results.miller_json_key`.
+    """
     return "".join(str(abs(int(index))) for index in miller)
+
+
+def miller_label(miller) -> str:
+    """Deprecated alias of :func:`miller_file_label`."""
+    warnings.warn("miller_label is deprecated; use miller_file_label", DeprecationWarning, stacklevel=2)
+    return miller_file_label(miller)
 
 
 def _data_root():
@@ -69,7 +88,7 @@ def reference_key(kind: str, label=None) -> str:
     if label is None:
         return kind
     if not isinstance(label, str):
-        label = miller_label(label)
+        label = miller_file_label(label)
     return f"{kind}_{label}"
 
 

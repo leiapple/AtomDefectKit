@@ -13,7 +13,6 @@ with the same file names instead, e.g. your own DFT results::
     stacking_fault_<plane>.csv        reaction_coordinate,energy_J_per_m2
     traction_separation_<hkl>.csv     separation,traction (Angstrom, GPa)
     peierls_barrier.csv               reaction_coordinate,energy_meV_per_dislocation
-                                      (or the packaged VASP-NEB peierls_barrier.dat)
 
 Examples::
 
@@ -34,13 +33,13 @@ import numpy as np
 
 from atomdefectkit import plotting
 from atomdefectkit.data import reference_file
-from atomdefectkit.neb import DISLOCATIONS_PER_DIPOLE
-from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve, load_basic_properties, miller_key, read_csv
-from atomdefectkit.units import EV_TO_MEV
-
-#: The packaged Peierls barriers are VASP NEB energies of a dipole cell (two dislocations).
-REFERENCE_DISLOCATIONS_PER_CELL = DISLOCATIONS_PER_DIPOLE
-
+from atomdefectkit.results import (
+    PeierlsBarrierResult,
+    StackingFaultCurve,
+    load_basic_properties,
+    miller_json_key,
+    read_csv,
+)
 
 # ----------------------------------------------------------------------
 # Reading results and references
@@ -64,7 +63,7 @@ def find_reference(material: str | None, reference_dir: Path | None, kind: str, 
     if reference_dir is None:
         return reference_file(material, kind, label) if material else None
     if kind == "peierls_barrier":
-        names = ["peierls_barrier.csv", "peierls_barrier.dat"]
+        names = ["peierls_barrier.csv"]
     elif kind == "basic_properties":
         names = ["basic_properties.json"]
     else:
@@ -83,15 +82,8 @@ def read_traction(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def read_barrier(path: Path, label=None) -> PeierlsBarrierResult:
-    """Read a barrier CSV, or a VASP-NEB ``.dat`` file (columns image, distance, energy in eV)."""
-    if path.suffix == ".csv":
-        return PeierlsBarrierResult.from_csv(path, label=label)
-    data = np.loadtxt(path)
-    return PeierlsBarrierResult(
-        data[:, 1] / np.max(data[:, 1]),
-        data[:, 2] * EV_TO_MEV / REFERENCE_DISLOCATIONS_PER_CELL,
-        label=label,
-    )
+    """Read a ``reaction_coordinate,energy_meV_per_dislocation`` barrier CSV."""
+    return PeierlsBarrierResult.from_csv(path, label=label)
 
 
 # ----------------------------------------------------------------------
@@ -103,7 +95,7 @@ def scalar_properties(data: dict) -> dict[str, float]:
     """Return the scalar properties of a ``basic_properties.json`` mapping."""
     values = {key: data[key] for key in ("C11", "C12", "C44") if key in data}
     for miller, energy in data.get("surface_energies", {}).items():
-        values[f"surface_energy {miller_key(miller)}"] = energy
+        values[f"surface_energy {miller_json_key(miller)}"] = energy
     values.update({key: value for key, value in data.items() if key.endswith("_formation_energy")})
     return values
 

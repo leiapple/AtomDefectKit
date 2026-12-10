@@ -43,7 +43,7 @@ import numpy as np
 from ase.calculators.calculator import Calculator
 
 from atomdefectkit import bulk, phonons, plotting, point_defects, stacking_fault, surfaces
-from atomdefectkit.data import miller_label
+from atomdefectkit.data import miller_file_label
 from atomdefectkit.materials import Material, resolve_material
 from atomdefectkit.neb import DEFAULT_N_IMAGES, PeierlsBarrier
 from atomdefectkit.results import basic_properties_dict, to_jsonable, write_json
@@ -262,7 +262,7 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
     options = ctx.options
     output = {}
     for surface in surfaces_:
-        hkl = miller_label(surface)
+        hkl = miller_file_label(surface)
         progress(f"Running traction separation for ({hkl})")
         workflow = TractionSeparationWorkflow(
             atoms=ctx.results["basic"]["atoms"],

@@ -42,7 +42,7 @@ def test_reference_files_resolve_for_every_kind(material):
     assert reference_file(material, "stacking_fault", (1, -1, 0)).name == "stacking_fault_110.csv"
     assert reference_file(material, "stacking_fault", "112").name == "stacking_fault_112.csv"
     assert reference_file(material, "traction_separation", (1, 0, 0)).name == "traction_separation_100.csv"
-    assert reference_file(material, "peierls_barrier").name == "peierls_barrier.dat"
+    assert reference_file(material, "peierls_barrier").name == "peierls_barrier.csv"
     json.loads(reference_file(material, "basic_properties").read_text())
 
 
@@ -85,3 +85,18 @@ def test_workflows_no_longer_look_up_reference_data(workflow, tmp_path):
     instance = workflow(atoms, tmp_path)
     assert not hasattr(instance, "_reference_curve_path")
     assert not hasattr(instance, "reference")
+
+
+def test_reference_columns_match_the_result_classes_and_packaged_files():
+    from atomdefectkit.data import REFERENCE_COLUMNS
+    from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve, TractionSeparationResult
+
+    assert REFERENCE_COLUMNS["stacking_fault"] == StackingFaultCurve.CSV_COLUMNS
+    assert REFERENCE_COLUMNS["traction_separation"] == TractionSeparationResult.CSV_COLUMNS
+    assert REFERENCE_COLUMNS["peierls_barrier"] == PeierlsBarrierResult.CSV_COLUMNS
+    for material in PACKAGED:
+        manifest = reference_manifest(material)
+        for key, entry in manifest["files"].items():
+            kind = next((k for k in REFERENCE_COLUMNS if key.startswith(k)), None)
+            if kind is not None:
+                assert tuple(entry["columns"]) == REFERENCE_COLUMNS[kind], (material, key)

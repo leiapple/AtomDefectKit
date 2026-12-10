@@ -43,9 +43,18 @@ def formation_energy_key(name: str) -> str:
     return name if name.endswith(FORMATION_ENERGY_SUFFIX) else f"{name}{FORMATION_ENERGY_SUFFIX}"
 
 
-def miller_key(miller) -> str:
-    """Return the JSON key for a Miller index, e.g. ``(1, 1, 0) -> "(1, 1, 0)"``."""
+def miller_json_key(miller) -> str:
+    """Return the JSON key for a Miller index, e.g. ``(1, 1, 0) -> "(1, 1, 0)"``.
+
+    Signs are kept; for file names use :func:`atomdefectkit.data.miller_file_label`.
+    """
     return str(tuple(int(index) for index in miller))
+
+
+def miller_key(miller) -> str:
+    """Deprecated alias of :func:`miller_json_key`."""
+    warnings.warn("miller_key is deprecated; use miller_json_key", DeprecationWarning, stacklevel=2)
+    return miller_json_key(miller)
 
 
 def _integrate_trapezoid(y, x) -> float:
@@ -195,7 +204,7 @@ class SurfaceEnergyResult:
 
     def to_dict(self) -> dict:
         """Return surface energies in J/m^2 keyed by Miller label."""
-        return {"surface_energies": {miller_key(miller): float(value) for miller, value in self.energies.items()}}
+        return {"surface_energies": {miller_json_key(miller): float(value) for miller, value in self.energies.items()}}
 
 
 @dataclass
