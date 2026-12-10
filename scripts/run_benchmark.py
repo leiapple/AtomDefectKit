@@ -30,8 +30,7 @@ import logging
 from atomdefectkit import BasicProperties, available_materials
 from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.materials import available_prototypes, resolve_material
-from atomdefectkit.steps import available_steps, resolve_steps
-from atomdefectkit.steps import step_options as merge_step_options
+from atomdefectkit.steps import available_steps, merged_step_options, resolve_steps
 
 #: Parameters, device and label used for each backend in the published benchmarks.
 MODEL_PRESETS = {
@@ -143,7 +142,7 @@ def main(argv=None):
     try:
         materials = [resolve_material(element, args.initial_a0, structure=args.structure) for element in elements]
         # Check steps and options before loading the model.
-        merge_step_options(resolve_steps(steps), step_options)
+        merged_step_options(resolve_steps(steps), step_options)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 

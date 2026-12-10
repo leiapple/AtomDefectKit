@@ -77,7 +77,7 @@ def main():
     for name, separation in runs:
         label = name if separation is None else f"{name}_split{separation:g}"
         workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.out / label)
-        cell = la_rosa_2025_cell(material.id, name, prototype=not args.paper_cell)
+        cell = la_rosa_2025_cell(material.id, name, quick=not args.paper_cell)
         atoms = workflow.build(**cell, partial_separation=separation)
         relaxed = workflow.relax(fmax=args.fmax, max_steps=args.steps)
         relaxed.write(workflow.path("relaxed.extxyz"))

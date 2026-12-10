@@ -9,8 +9,10 @@ return the saved path.
 
 from __future__ import annotations
 
+import contextlib
 import os
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -33,6 +35,29 @@ POINT_DEFECT_LABELS = {
 }
 
 DEFAULT_LABEL = "Calculated"
+
+
+@contextlib.contextmanager
+def atomman_cmap_compat():
+    """Provide ``matplotlib.cm.get_cmap`` while atomman draws a figure.
+
+    Matplotlib 3.9 removed ``cm.get_cmap``, which atomman's DD-map plotting
+    still calls. The shim is installed only inside this context, so importing
+    AtomDefectKit does not change Matplotlib for anyone else.
+    """
+    if hasattr(matplotlib.cm, "get_cmap"):
+        yield
+        return
+
+    def get_cmap(name=None, lut=None):
+        cmap = matplotlib.colormaps.get_cmap(name)
+        return cmap.resampled(lut) if lut is not None else cmap
+
+    matplotlib.cm.get_cmap = get_cmap
+    try:
+        yield
+    finally:
+        del matplotlib.cm.get_cmap
 
 
 def point_defect_label(key: str) -> str:

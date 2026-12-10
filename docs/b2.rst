@@ -136,9 +136,9 @@ can be scanned.
    from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
 
    mono = DislocationMonopole("NiAl", a0, cij, calc, "edge_-111_110", working_dir="NiAl")
-   # prototype=True: paper line length, 40 A mobile radius (~20 k atoms).
+   # quick=True: paper line length, 40 A mobile radius (~20 k atoms).
    # prototype=False: paper cell (Table A.7), 28 nm radius, ~0.5 M atoms.
-   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110", prototype=True), partial_separation=16.0)
+   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110", quick=True), partial_separation=16.0)
    mono.relax(fmax=0.01, relax_line_length=True)
    mono.plot_differential_displacement_map()
    profile = mono.energy_profile([10, 20, 40, 80])  # E_atm(R), Eq. A.1

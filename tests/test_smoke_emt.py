@@ -160,10 +160,9 @@ def test_benchmark_basic_step_runs_end_to_end(tmp_path):
 
 
 def test_benchmark_without_plots_writes_no_figures(tmp_path):
-    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
-
-    run_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
-                      step_options={"basic": {"eos_scales": (0.97, 1.03, 7)}})
+    # A bare ASE calculator works as well as a BasicProperties workflow.
+    run_benchmark(EMT(), "Cu", initial_a0=2.87, steps=["basic"], plot=False, working_dir=tmp_path,
+                  step_options={"basic": {"eos_scales": (0.97, 1.03, 7)}})
 
     assert not (tmp_path / "figures").exists()
     assert len(json.loads((tmp_path / "basic_properties.json").read_text())["volumes"]) == 7

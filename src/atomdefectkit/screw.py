@@ -10,24 +10,16 @@ import warnings
 
 import atomman as am
 import atomman.unitconvert as uc
-import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from ase.data import atomic_numbers
 from ase.geometry import find_mic, wrap_positions
 
 from atomdefectkit.materials import Material, ScrewDislocationGeometry, resolve_material
+from atomdefectkit.plotting import atomman_cmap_compat
 from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
-
-if not hasattr(matplotlib.cm, "get_cmap"):
-    def _get_cmap_compat(name=None, lut=None):
-        """Restore the Matplotlib API used by older AtomMan releases."""
-        cmap = matplotlib.colormaps.get_cmap(name)
-        return cmap.resampled(lut) if lut is not None else cmap
-
-    matplotlib.cm.get_cmap = _get_cmap_compat
 
 
 def insert_light_element_at_dislocation_core(
@@ -363,7 +355,8 @@ class ScrewDislocation(CalculatorWorkflow):
             "arrowwidth": 1 / 100,
             "arrowscale": 2.5,
         }
-        dd.plot("z", use0z=True, atomcmap="rainbow", **plot_params)
+        with atomman_cmap_compat():
+            dd.plot("z", use0z=True, atomcmap="rainbow", **plot_params)
         plt.title(f"DD map: {self.element}")
         plt.savefig(filename, dpi=300)
         return plt.gcf()

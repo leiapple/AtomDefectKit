@@ -30,22 +30,28 @@ from atomdefectkit.materials import (
     Material,
     resolve_material,
 )
+from atomdefectkit.plotting import atomman_cmap_compat
 from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
-#: Mobile radius and fixed-shell width (Angstrom) for quick prototyping runs.
-PROTOTYPE_RADIUS = 40.0
-PROTOTYPE_BOUNDARY_WIDTH = 10.0
+#: Mobile radius and fixed-shell width (Angstrom) for quick test runs.
+QUICK_RADIUS = 40.0
+QUICK_BOUNDARY_WIDTH = 10.0
+
+# Deprecated names: "prototype" also means a crystal prototype in this package.
+PROTOTYPE_RADIUS = QUICK_RADIUS
+PROTOTYPE_BOUNDARY_WIDTH = QUICK_BOUNDARY_WIDTH
 
 
-def la_rosa_2025_cell(material_id: str, geometry_name: str, prototype: bool = False) -> dict:
+@renamed_kwargs(prototype="quick")
+def la_rosa_2025_cell(material_id: str, geometry_name: str, quick: bool = False) -> dict:
     """Return the monopole cell of La Rosa et al. 2025 (Table A.7) as builder keyword arguments.
 
     The cell is square in the paper, so the mobile radius is 28 nm and the
     fixed shell fills the rest of the half-width of the smaller side (about
-    0.5 M atoms). ``prototype=True`` keeps the paper's line length but uses
-    :data:`PROTOTYPE_RADIUS` and :data:`PROTOTYPE_BOUNDARY_WIDTH` (about 10-25 k atoms).
+    0.5 M atoms). ``quick=True`` keeps the paper's line length but uses
+    :data:`QUICK_RADIUS` and :data:`QUICK_BOUNDARY_WIDTH` (about 10-25 k atoms).
 
     Returns:
         dict: ``line_length``, ``radius`` and ``boundary_width`` in Angstrom.
@@ -58,8 +64,8 @@ def la_rosa_2025_cell(material_id: str, geometry_name: str, prototype: bool = Fa
     except KeyError:
         known = ", ".join(sorted(LA_ROSA_2025_MONOPOLE_CELLS))
         raise KeyError(f"No La Rosa 2025 cell for {material_id!r} / {geometry_name!r}. Materials: {known}.") from None
-    if prototype:
-        return {"line_length": 10.0 * line_nm, "radius": PROTOTYPE_RADIUS, "boundary_width": PROTOTYPE_BOUNDARY_WIDTH}
+    if quick:
+        return {"line_length": 10.0 * line_nm, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
     radius = 10.0 * LA_ROSA_2025_MOBILE_RADIUS_NM
     half_width = 10.0 * min(glide_nm, normal_nm) / 2.0
     return {"line_length": 10.0 * line_nm, "radius": radius, "boundary_width": half_width - radius}
@@ -382,7 +388,7 @@ class DislocationMonopole(CalculatorWorkflow):
         centre = np.mean(self.core_positions, axis=0) + self.disl_system.box.origin
         origin_z = float(self.disl_system.box.origin[2])
         half = window + 0.5 * np.ptp(self.core_positions[:, 0])
-        with warnings.catch_warnings():
+        with warnings.catch_warnings(), atomman_cmap_compat():
             warnings.simplefilter("ignore")
             dd = am.defect.DifferentialDisplacement(
                 self.base_system, system, neighbors=system.neighborlist(cutoff=0.9 * self.a0), reference=1

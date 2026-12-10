@@ -125,7 +125,9 @@ def test_resolve_material_handles_ids_symbols_and_overrides(clean_registry):
     copper = resolve_material("Cu", 2.87)
     assert copper.prototype is BCC and copper.species == ("Cu",)
     with pytest.raises(ValueError, match="pass initial_a0"):
-        bcc_material("Cu")
+        resolve_material("Cu", structure="bcc")
+    with pytest.warns(DeprecationWarning, match="resolve_material"):
+        assert bcc_material("Nb") is get_material("Nb")
     register_material(Material("CuFCC", ("Cu",), FCC, 3.6))
     assert resolve_material("cufcc").prototype is FCC
 

@@ -5,7 +5,7 @@ from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties, register_step
 from atomdefectkit.benchmarks import run_benchmark
-from atomdefectkit.steps import STEP_REGISTRY, get_step, resolve_steps, step_options
+from atomdefectkit.steps import STEP_REGISTRY, get_step, merged_step_options, resolve_steps
 from atomdefectkit.utils.paths import safe_label
 
 
@@ -32,13 +32,13 @@ def test_resolve_steps_adds_requirements_and_keeps_registration_order():
 
 
 def test_step_options_merge_defaults_and_reject_typos():
-    options = step_options(["basic", "stacking_fault"], {"stacking_fault": {"fmax": 0.01}})
+    options = merged_step_options(["basic", "stacking_fault"], {"stacking_fault": {"fmax": 0.01}})
 
     assert options["stacking_fault"]["fmax"] == 0.01
     assert options["stacking_fault"]["max_steps"] == 1000
     assert options["basic"] == dict(get_step("basic").options)
     with pytest.raises(ValueError, match="Unknown option\\(s\\) for step 'stacking_fault': fmx"):
-        step_options(["stacking_fault"], {"stacking_fault": {"fmx": 0.01}})
+        merged_step_options(["stacking_fault"], {"stacking_fault": {"fmx": 0.01}})
 
 
 def test_dependency_cycles_are_reported(clean_steps):
