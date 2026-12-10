@@ -23,6 +23,7 @@ import numpy as np
 from ase.calculators.calculator import PropertyNotImplementedError
 from ase.constraints import FixAtoms
 
+from atomdefectkit.bulk import check_cubic_stability
 from atomdefectkit.materials import (
     LA_ROSA_2025_MOBILE_RADIUS_NM,
     LA_ROSA_2025_MONOPOLE_CELLS,
@@ -108,6 +109,8 @@ class DislocationMonopole(CalculatorWorkflow):
         self.geometry = geometry
         self.a0 = float(lattice_constant)
         self.cij = np.array(elastic_constants, dtype=float, copy=True)
+        if self.material.prototype.elastic_symmetry == "cubic":
+            check_cubic_stability(self.cij, self.material.structure)
         self.calculator = calculator
         self.base_system = None
         self.disl_system = None
@@ -120,12 +123,8 @@ class DislocationMonopole(CalculatorWorkflow):
     def _elastic_constants(self):
         if self.material.prototype.elastic_symmetry != "cubic":
             raise NotImplementedError("Dislocation monopoles are only set up for cubic elastic constants.")
+        check_cubic_stability(self.cij, self.material.structure)
         c11, c12, c44 = (float(self.cij[i, j]) for i, j in ((0, 0), (0, 1), (3, 3)))
-        if (c11 - c12) <= 0.0 or (c11 + 2.0 * c12) <= 0.0 or c44 <= 0.0:
-            raise ValueError(
-                f"Elastic constants are mechanically unstable for cubic {self.material.structure.upper()} "
-                f"(C11={c11:.6g}, C12={c12:.6g}, C44={c44:.6g} GPa)."
-            )
         return am.ElasticConstants(
             C11=uc.set_in_units(c11, "GPa"), C12=uc.set_in_units(c12, "GPa"), C44=uc.set_in_units(c44, "GPa")
         )

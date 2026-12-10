@@ -37,14 +37,18 @@ BCC_INTERSTITIALS = {
     "inter_111": InterstitialSite(position=((0.33, 0.33, 0.33), (0.7, 0.7, 0.7)), dumbbell=True),
 }
 
-#: Tetrahedral H sites in one in-plane cell of a traction-separation slab, as
-#: fractional ``(u, v, w, surface)``. Used by ``TractionSeparationWorkflow``.
-BCC_SURFACE_H_SITES = (
+#: Tetrahedral interstitial sites in one in-plane cell of a traction-separation
+#: slab, as fractional ``(u, v, w, surface)``: the default adsorption sites of
+#: ``TractionSeparationWorkflow`` for any small adsorbate (H, He, ...).
+BCC_SURFACE_TETRAHEDRAL_SITES = (
     (0.37, 0.5, 0.5, "top"),
     (0.37, 0.0, 0.5, "top"),
     (0.37, 0.5, 0.5, "bottom"),
     (0.87, 0.0, 0.5, "bottom"),
 )
+
+#: Deprecated name of :data:`BCC_SURFACE_TETRAHEDRAL_SITES`.
+BCC_SURFACE_H_SITES = BCC_SURFACE_TETRAHEDRAL_SITES
 
 #: High-symmetry path for the BCC phonon dispersion.
 BCC_PHONON = PhononPath(

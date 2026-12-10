@@ -159,7 +159,7 @@ def test_traction_separation_adsorbate_is_configurable(tmp_path):
     workflow = TractionSeparationWorkflow(slab, None, adsorbate="O", working_dir=tmp_path)
     sites = [{"pos": np.array([0.0, 0.0, 2.0])}, {"pos": np.array([0.0, 0.0, 4.0])}]
 
-    decorated = workflow.add_hydrogen_sites(slab, 2, sites[:1], sites[1:])
+    decorated = workflow.add_adsorbates(slab, 2, sites[:1], sites[1:])
 
     assert decorated.get_chemical_symbols().count("O") == 2
     assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6, adsorbate="O") == (1, 1)

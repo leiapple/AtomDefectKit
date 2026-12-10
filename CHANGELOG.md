@@ -47,6 +47,18 @@ aliases and helpers are listed below with their replacements.
 - `PhononResult` JSON uses the key `band_path` (old files with `labels_path`
   still load).
 - The atomman `get_cmap` shim is active only while a DD map is drawn.
+- Coverage scans place adsorbates at random sites: `run_adsorbate_separation(
+  coverages, separations, seeds=(0, 1, 2))` runs each distinct site arrangement
+  and reports the mean and standard deviation of the tractions over them. The
+  tables gain an `n_runs` column, the `nH_*` headers become `n_*`, logs and
+  trajectories are tagged `<adsorbate><n>_seed<seed>`, the manifest lists the
+  seed, and the curve figure is `ts_curves_colorbar_effcov.png`.
+  `run_h_separation` keeps the old single arrangement.
+- Mechanically unstable cubic elastic constants, such as a negative C44, now
+  abort `ScrewDislocation` and `DislocationMonopole` at construction with a
+  message naming the violated criterion (`bulk.check_cubic_stability`). The
+  screw dipole used to set C44 to 0.001 GPa and continue. The benchmark
+  `screw` step reports the message as `skipped`.
 
 ### Renamed (old names deprecated)
 
@@ -85,6 +97,8 @@ aliases and helpers are listed below with their replacements.
 | `dislocation.la_rosa_2025_cell` | `prototype` | `quick` |
 | `dislocation.PROTOTYPE_RADIUS`, `PROTOTYPE_BOUNDARY_WIDTH` | constants | `QUICK_RADIUS`, `QUICK_BOUNDARY_WIDTH` |
 | `results.miller_key`, `data.miller_label` | functions | `miller_json_key`, `miller_file_label` |
+| `TractionSeparationWorkflow.run_h_separation`, `plot_h_separation`, `add_hydrogen_sites`, `generate_tetra_sites` | methods | `run_adsorbate_separation`, `plot_adsorbate_separation`, `add_adsorbates`, `generate_adsorption_sites` |
+| `materials.BCC_SURFACE_H_SITES` | constant | `BCC_SURFACE_TETRAHEDRAL_SITES` |
 | `materials.bcc_material` | function | `resolve_material(element, a0, structure="bcc")` |
 | `run_pure_separation()` result | dict keys | `TractionSeparationResult` attributes (dict access still works, deprecated) |
 

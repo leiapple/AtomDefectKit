@@ -306,10 +306,12 @@ def screw_step(ctx: BenchmarkContext) -> dict:
     optimizer = options["optimizer"]
 
     progress("Creating screw-dislocation workflow")
-    screw = ScrewDislocation(
-        material, lattice_constant=a0, elastic_constants=cij, calculator=ctx.calculator, working_dir=ctx.working_dir
-    )
     try:
+        # Raises for mechanically unstable elastic constants, e.g. a negative C44.
+        screw = ScrewDislocation(
+            material, lattice_constant=a0, elastic_constants=cij, calculator=ctx.calculator,
+            working_dir=ctx.working_dir,
+        )
         endpoints = []
         # The final core sits one Peierls valley along x.
         for name, center in [("initial", np.zeros(3)), ("final", screw.peierls_offset())]:

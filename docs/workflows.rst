@@ -215,9 +215,12 @@ of the energy divided by the cross-section, in GPa, and the surface energy is
 half the integral of the traction curve
 (:func:`~atomdefectkit.results.midpoint_tractions`).
 
-``run_h_separation()`` scans adsorbate coverages; it writes the tables listed
-in its docstring and the figures of
-:func:`~atomdefectkit.plotting.plot_coverage_scan`.
+``run_adsorbate_separation()`` scans coverages of any adsorbate (the
+workflow's ``adsorbate``, ``"H"`` by default). For each coverage it draws
+random site arrangements, one per seed, and averages the tractions over the
+distinct arrangements, so the reported standard deviation measures the
+site-to-site scatter. It writes the tables listed in its docstring and the
+figures of :func:`~atomdefectkit.plotting.plot_coverage_scan`.
 
 Screw dislocation
 ^^^^^^^^^^^^^^^^^

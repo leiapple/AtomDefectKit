@@ -101,6 +101,37 @@ def equation_of_state(atoms, calculator, scales=None) -> EOSResult:
     return EOSResult(volumes, energies, len(atoms), E0, B0, Bp, V0, float(lattice_constant))
 
 
+def check_cubic_stability(elastic_constants, structure: str = "cubic") -> None:
+    """Raise if cubic elastic constants violate the Born stability criteria.
+
+    The criteria are C11 - C12 > 0, C11 + 2 C12 > 0 and C44 > 0. A model that
+    gives, e.g., a negative C44 cannot hold a dislocation, so dislocation
+    workflows call this before building anything.
+
+    Args:
+        elastic_constants: 6x6 elastic constants in GPa (Voigt notation).
+        structure: Structure name used in the message, e.g. ``"bcc"``.
+
+    Raises:
+        ValueError: Naming every violated criterion and the three constants.
+    """
+    cij = np.asarray(elastic_constants, dtype=float)
+    c11, c12, c44 = float(cij[0, 0]), float(cij[0, 1]), float(cij[3, 3])
+    problems = []
+    if c44 <= 0.0:
+        problems.append(f"C44 = {c44:.6g} GPa is not positive")
+    if c11 - c12 <= 0.0:
+        problems.append(f"C11 - C12 = {c11 - c12:.6g} GPa is not positive")
+    if c11 + 2.0 * c12 <= 0.0:
+        problems.append(f"C11 + 2 C12 = {c11 + 2.0 * c12:.6g} GPa is not positive")
+    if problems:
+        raise ValueError(
+            f"Elastic constants are mechanically unstable for cubic {structure.upper()} "
+            f"(C11={c11:.6g}, C12={c12:.6g}, C44={c44:.6g} GPa): {'; '.join(problems)}. "
+            "Aborting the dislocation calculation."
+        )
+
+
 def relax_lattice_constant(atoms, calculator, fmax=0.01, logfile=None) -> float:
     """Relax the cell lengths with BFGS and return the first lattice parameter.
 

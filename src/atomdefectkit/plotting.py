@@ -268,14 +268,14 @@ def plot_traction_separation(curves, save_path, title="Traction-Separation Curve
 def plot_coverage_scan(results, save_dir) -> dict[str, str]:
     """Plot an adsorbate-coverage traction-separation scan.
 
-    Writes ``ts_curves_H_colorbar_effcov.png`` (mean traction curves coloured by
+    Writes ``ts_curves_colorbar_effcov.png`` (mean traction curves coloured by
     effective coverage, with a +-1 standard deviation band),
     ``surface_energy_bar_theta.png`` (surface energy from the traction integral)
     and ``theta_vs_sigma_max.png`` (peak traction) to ``save_dir``.
 
     Args:
         results: Dictionary returned by
-            :meth:`~atomdefectkit.traction_separation.TractionSeparationWorkflow.run_h_separation`.
+            :meth:`~atomdefectkit.traction_separation.TractionSeparationWorkflow.run_adsorbate_separation`.
         save_dir: Output directory.
 
     Returns:
@@ -284,7 +284,8 @@ def plot_coverage_scan(results, save_dir) -> dict[str, str]:
     from matplotlib import cm
     from matplotlib.colors import Normalize
 
-    coverages = results["nH_sorted"]
+    symbol = results.get("adsorbate", "H")
+    coverages = results.get("coverages", results.get("nH_sorted"))
     thetas = np.array([results["theta_eff"][n] for n in coverages])
     paths = {}
 
@@ -301,12 +302,12 @@ def plot_coverage_scan(results, save_dir) -> dict[str, str]:
     ax.axhline(0.0, color="k", lw=1.0, alpha=0.5)
     ax.set_xlabel("Separation distance (Å)")
     ax.set_ylabel("Normal stress (GPa)")
-    ax.set_title("TS curves with effective H coverage", fontsize=12)
+    ax.set_title(f"TS curves with effective {symbol} coverage", fontsize=12)
     ax.set_xlim(left=0.0)
     mappable = cm.ScalarMappable(cmap=cmap, norm=norm)
     mappable.set_array([])
-    fig.colorbar(mappable, ax=ax, pad=0.02).set_label(r"Effective surface H coverage $\theta$")
-    paths["curves"] = _save(fig, os.path.join(save_dir, "ts_curves_H_colorbar_effcov.png"))
+    fig.colorbar(mappable, ax=ax, pad=0.02).set_label(rf"Effective surface {symbol} coverage $\theta$")
+    paths["curves"] = _save(fig, os.path.join(save_dir, "ts_curves_colorbar_effcov.png"))
 
     fig, ax = plt.subplots(figsize=(7, 5.0))
     gammas = np.array([results["gamma_data"][n] for n in coverages])
@@ -314,14 +315,14 @@ def plot_coverage_scan(results, save_dir) -> dict[str, str]:
     for theta, gamma in zip(thetas, gammas, strict=True):
         ax.text(theta, gamma, f"{gamma:.2f}", ha="center", va="bottom", fontsize=9)
     ax.set_xticks(thetas, [f"{theta:.2f}" for theta in thetas])
-    ax.set_xlabel(r"Effective H coverage $\theta$")
+    ax.set_xlabel(rf"Effective {symbol} coverage $\theta$")
     ax.set_ylabel("Surface energy (J/m²)")
     ax.set_title("Surface energy from TS integration vs effective coverage", fontsize=12)
     paths["surface_energy"] = _save(fig, os.path.join(save_dir, "surface_energy_bar_theta.png"))
 
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
     ax.plot(thetas, [results["sigma_max"][n] for n in coverages], marker="o", linestyle="-")
-    ax.set_xlabel(r"Effective H coverage $\theta$")
+    ax.set_xlabel(rf"Effective {symbol} coverage $\theta$")
     ax.set_ylabel(r"Maximum normal stress $\sigma_\mathrm{max}$ (GPa)")
     ax.set_title(r"$\theta$-$\sigma_\mathrm{max}$ relation from TS curves", fontsize=12)
     paths["sigma_max"] = _save(fig, os.path.join(save_dir, "theta_vs_sigma_max.png"))
