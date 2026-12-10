@@ -32,6 +32,18 @@ every step the material's prototype defines and skips the rest:
    workflow = BasicProperties(model_name="mace", working_dir="Test_Cr_mace")
    run_benchmark(workflow, "Cr", label="MACE", steps=["basic", "stacking_fault"])
 
+``run_benchmark`` also takes a bare ASE calculator, with outputs in
+``working_dir``:
+
+.. code-block:: python
+
+   from ase.calculators.emt import EMT
+
+   run_benchmark(EMT(), "Cu", initial_a0=3.6, steps=["basic"], working_dir="Test_Cu_emt")
+
+Inside a step, ``ctx.calculator`` is the calculator and ``ctx.working_dir`` the
+output directory.
+
 Benchmark steps and options
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -195,8 +207,17 @@ Create from ``BasicProperties.create_traction_separation_workflow()``.
 
 This workflow is intended for opening-mode slab separation calculations and
 plotting traction-separation curves for surfaces such as ``(100)`` and
-``(110)``. ``save_pure_separation()`` writes the ``separation,traction`` CSV and
-``plot_pure_separation()`` the model curve.
+``(110)``. ``run_pure_separation()`` returns a
+:class:`~atomdefectkit.results.TractionSeparationResult`;
+``save_pure_separation()`` writes the ``separation,traction`` CSV and
+``plot_pure_separation()`` the model curve. Tractions are finite differences
+of the energy divided by the cross-section, in GPa, and the surface energy is
+half the integral of the traction curve
+(:func:`~atomdefectkit.results.midpoint_tractions`).
+
+``run_h_separation()`` scans adsorbate coverages; it writes the tables listed
+in its docstring and the figures of
+:func:`~atomdefectkit.plotting.plot_coverage_scan`.
 
 Screw dislocation
 ^^^^^^^^^^^^^^^^^

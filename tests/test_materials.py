@@ -173,10 +173,10 @@ def test_save_properties_reports_per_atom_values_and_generic_defects(tmp_path):
     path = workflow.save_properties(
         volumes=[40.0, 48.0],
         energies=[-16.0, -20.0],
-        Cij=cij,
+        elastic_constants=cij,
         surface_energy=[1.5],
         point_defects={"octahedral": 3.0, "vacancy": 1.0},
-        miller_indices_list=[(1, 1, 1)],
+        millers=[(1, 1, 1)],
         atoms_per_cell=4,
         save_name="props.json",
     )
@@ -213,7 +213,7 @@ def test_basic_properties_plot_tolerates_defects_missing_from_other_datasets(tmp
     path = workflow.save_properties(
         np.linspace(26, 28, 5), -np.linspace(16, 17, 5), np.eye(6), [2.4, 2.3],
         point_defects={"vacancy": 2.5, "crowdion": 3.0},
-        miller_indices_list=[(1, 0, 0), (2, 1, 0)],
+        millers=[(1, 0, 0), (2, 1, 0)],
     )
 
     figure = plot_basic_properties({"EMT": path, "DFT": reference_file("V", "basic_properties")},

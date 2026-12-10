@@ -77,7 +77,7 @@ def test_stacking_fault_curve_csv_round_trip_uses_reference_columns(tmp_path):
     "workflow",
     [
         lambda atoms, tmp: StackingFaultWorkflow(atoms, None, working_dir=tmp),
-        lambda atoms, tmp: TractionSeparationWorkflow(atoms, None, surface_index=(1, 0, 0), working_dir=tmp),
+        lambda atoms, tmp: TractionSeparationWorkflow(atoms, None, miller=(1, 0, 0), working_dir=tmp),
     ],
 )
 def test_workflows_no_longer_look_up_reference_data(workflow, tmp_path):

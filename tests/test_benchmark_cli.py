@@ -64,7 +64,7 @@ def test_cli_runs_a_registered_b2_compound(cli, tmp_path, monkeypatch):
         "--model", "emt", "--element", "NiAl", "--initial-a0", "3.04", "--steps", "basic,stacking_fault",
         "--step-options",
         json.dumps({"basic": {"eos_scales": [0.98, 1.02, 5]},
-                    "stacking_fault": {"default_num_steps": 2, "layers": 8, "write_xyz": False}}),
+                    "stacking_fault": {"default_n_points": 2, "n_layers": 8, "write_xyz": False}}),
         "--no-plots", "--working-dir", str(tmp_path),
     ])
 

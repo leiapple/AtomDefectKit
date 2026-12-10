@@ -27,7 +27,7 @@ def test_lattice_constant_from_relax_and_eos_agree(cu_workflow):
 
     a0_relax = cu_workflow.calculate_equilibrium_a0_relax(atoms.copy(), fmax=1e-4)
     _, _, a0_eos = cu_workflow.calculate_equilibrium_a0_birch_murnaghan(
-        atoms.copy(), vol_range=np.linspace(0.97, 1.03, 15)
+        atoms.copy(), scales=np.linspace(0.97, 1.03, 15)
     )
 
     assert a0_relax == pytest.approx(3.59, abs=0.02)
@@ -38,9 +38,9 @@ def test_eos_lattice_constant_does_not_depend_on_supercell_size(cu_workflow):
     atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
     scales = np.linspace(0.97, 1.03, 15)
 
-    _, _, a0_unit = cu_workflow.calculate_equilibrium_a0_birch_murnaghan(atoms, vol_range=scales)
+    _, _, a0_unit = cu_workflow.calculate_equilibrium_a0_birch_murnaghan(atoms, scales=scales)
     _, _, a0_super = cu_workflow.calculate_equilibrium_a0_birch_murnaghan(
-        atoms.repeat((2, 2, 2)), vol_range=scales
+        atoms.repeat((2, 2, 2)), scales=scales
     )
 
     assert a0_super == pytest.approx(2 * a0_unit, rel=1e-6)

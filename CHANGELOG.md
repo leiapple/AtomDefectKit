@@ -24,6 +24,30 @@ aliases and helpers are listed below with their replacements.
   compute the perfect supercell once, instead of once per surface or defect.
 - `PeierlsBarrier` default label is `"MLIP"` (was `"uMLFFs"`).
 
+### Behavior changes (Part B)
+
+- Every workflow wraps an ASE calculator in `ScalarEnergyCalculator` when it
+  is assigned, not only `BasicProperties`.
+- `run_benchmark` accepts a bare ASE calculator (`working_dir=` sets the
+  output directory) as well as a workflow. `BenchmarkContext` has
+  `calculator` and `working_dir` fields; `ctx.workflow` is the object passed
+  in, or `None`.
+- Progress messages go to the `atomdefectkit.progress` logger at INFO level
+  instead of `print`. `scripts/run_benchmark.py` configures logging with
+  timestamps.
+- `BasicProperties.calculate_elastic_constants` defaults to `verbose=False`,
+  like `bulk.elastic_constants`.
+- `TractionSeparationCurve` has `tractions()` (GPa), `sigma_max_gpa` and
+  `surface_energy_j_per_m2`, with the same definitions as
+  `TractionSeparationResult`. `traction()`, `peak_traction()` and
+  `work_of_separation()` are deprecated.
+- Packaged Peierls barriers are `peierls_barrier.csv` in meV per dislocation
+  (converted from the VASP NEB `.dat` files, which are removed).
+  `compare_with_dft.py` no longer reads `.dat` files.
+- `PhononResult` JSON uses the key `band_path` (old files with `labels_path`
+  still load).
+- The atomman `get_cmap` shim is active only while a DD map is drawn.
+
 ### Renamed (old names deprecated)
 
 | Where | Old | New |
@@ -54,6 +78,14 @@ aliases and helpers are listed below with their replacements.
 | `StackingFaultCurve` | `displacements` | `reaction_coordinate` |
 | `TractionSeparationCurve` | `separation`, `energy` | `separations`, `energies` |
 | `PeierlsBarrierResult` | `energy_mev` | `energies_mev` |
+| `TractionSeparationWorkflow`, `create_traction_separation_workflow`, `utils.slabs.build_surface_slab` | `surface_index`, `miller_indices` | `miller` |
+| `phonon_band_structure`, `calculate_phonon_dispersion`, `PhononResult` | `labels_path` | `band_path` |
+| `run_benchmark` | `workflow` | `calculator` |
+| `steps.step_options` | function | `merged_step_options` |
+| `dislocation.la_rosa_2025_cell` | `prototype` | `quick` |
+| `dislocation.PROTOTYPE_RADIUS`, `PROTOTYPE_BOUNDARY_WIDTH` | constants | `QUICK_RADIUS`, `QUICK_BOUNDARY_WIDTH` |
+| `results.miller_key`, `data.miller_label` | functions | `miller_json_key`, `miller_file_label` |
+| `materials.bcc_material` | function | `resolve_material(element, a0, structure="bcc")` |
 | `run_pure_separation()` result | dict keys | `TractionSeparationResult` attributes (dict access still works, deprecated) |
 
 ### Removed
@@ -75,6 +107,12 @@ aliases and helpers are listed below with their replacements.
 - `scripts/run_test_eqv3_adsorption.py` moved to `examples/eqv3_adsorption.py`.
 
 ### Other
+
+- New: `plotting.plot_coverage_scan` (the coverage-scan figures, moved out of
+  the workflow), `plotting.atomman_cmap_compat`, `results.midpoint_tractions`,
+  `results.surface_energy_from_tractions`, `data.REFERENCE_COLUMNS`,
+  `relax_two_stage(optimizers=...)`.
+- `PhononPath.labels_path` is removed; pass `PhononPath.path` as `band_path`.
 
 - Result containers and CSV/JSON helpers live in `atomdefectkit.results`
   (`StackingFaultCurve`, `TractionSeparationCurve`, `TractionSeparationResult`,
