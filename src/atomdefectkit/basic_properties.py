@@ -24,7 +24,6 @@ from atomdefectkit.results import (
     SurfaceEnergyResult,
     write_json,
 )
-from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
 from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -61,8 +60,9 @@ class BasicProperties(CalculatorWorkflow):
 
         self.device = device
         self.init_working_dir(working_dir)
-        self.calculator = ensure_scalar_energy_calculator(
-            calculator if calculator is not None else load_model(model_name, model_parameters, device=device)
+        # The CalculatorWorkflow setter wraps it for scalar energies.
+        self.calculator = calculator if calculator is not None else load_model(
+            model_name, model_parameters, device=device
         )
 
     # ------------------------------------------------------------------
