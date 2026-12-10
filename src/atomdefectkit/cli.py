@@ -1,4 +1,4 @@
-"""Command-line benchmark driver, installed as the ``atomdefectkit`` command.
+r"""Command-line benchmark driver, installed as the ``atomdefectkit`` command.
 
 Runs the defect benchmark for one model and one or more materials.
 
@@ -13,10 +13,10 @@ Examples::
     uv run --extra grace atomdefectkit --model grace --material V,Nb,Ta,Mo,W
     uv run --extra grace atomdefectkit --model grace --material NiAl,CoTi,FeAl
     uv run --extra grace atomdefectkit --model grace --material CuZn --structure b2 --initial-a0 2.95
-    uv run --extra pace atomdefectkit --model pace \\
-        --model-params '{"potential_file": "Nb/output_potential.yaml"}' --label ACE2025 \\
+    uv run --extra pace atomdefectkit --model pace \
+        --model-params '{"potential_file": "Nb/output_potential.yaml"}' --label ACE2025 \
         --material Nb --steps basic,screw
-    uv run --extra mace atomdefectkit --model mace --material W \\
+    uv run --extra mace atomdefectkit --model mace --material W \
         --step-options '{"stacking_fault": {"n_points": {"110": 30}}}'
 
 ``python scripts/run_benchmark.py`` runs the same command from a checkout.

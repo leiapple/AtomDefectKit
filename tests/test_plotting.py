@@ -69,6 +69,8 @@ def test_atomman_cmap_shim_is_removed_after_use(monkeypatch):
     assert not hasattr(matplotlib.cm, "get_cmap")
 
 
-@pytest.mark.parametrize("key, label", [("vacancy_formation_energy", "Vacancy"), ("crowdion_formation_energy", "Crowdion")])
+@pytest.mark.parametrize(
+    "key, label", [("vacancy_formation_energy", "Vacancy"), ("crowdion_formation_energy", "Crowdion")]
+)
 def test_point_defect_label(key, label):
     assert plotting.point_defect_label(key) == label

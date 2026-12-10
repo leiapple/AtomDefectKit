@@ -97,7 +97,8 @@ def main():
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core). Summary: {args.output_dir / 'summary.csv'}")
+    print("Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core).")
+    print(f"Summary: {args.output_dir / 'summary.csv'}")
 
 
 if __name__ == "__main__":
