@@ -1,3 +1,5 @@
+"""Example: relax CO on Cu(100) with the EqV3 backend (not a defect workflow)."""
+
 import argparse
 
 from ase.build import add_adsorbate, fcc100, molecule

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
+import warnings
 
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
@@ -15,67 +14,16 @@ from matplotlib.colors import Normalize
 from atomdefectkit import plotting
 from atomdefectkit.materials.base import as_integer_triplet
 from atomdefectkit.materials.bcc import BCC_SURFACE_H_SITES
+from atomdefectkit.results import (
+    TractionSeparationCurve,
+    TractionSeparationResult,
+    _integrate_trapezoid,
+)
 from atomdefectkit.units import EV_PER_A3_TO_GPA, GPA_A_TO_J_PER_M2
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 from atomdefectkit.utils.slabs import build_repeated_slab, build_surface_slab
-
-
-def _integrate_trapezoid(y, x):
-    """Integrate with the NumPy 2.x name while keeping old NumPy compatibility."""
-    if hasattr(np, "trapezoid"):
-        return np.trapezoid(y, x)
-    return np.trapz(y, x)
-
-
-@dataclass
-class TractionSeparationCurve:
-    """Container for cohesive traction-separation relations."""
-
-    separation: np.ndarray
-    energy: np.ndarray
-    area: float | None = None
-
-    @classmethod
-    def from_arrays(cls, separation, energy, area=None):
-        """Build a ``TractionSeparationCurve`` from array-like inputs.
-
-        Args:
-            separation: Separation distances along the opening path.
-            energy: Energies associated with ``separation``.
-            area: Optional interfacial area used for normalization.
-
-        Returns:
-            TractionSeparationCurve: Curve object backed by NumPy arrays.
-        """
-        return cls(np.asarray(separation, dtype=float), np.asarray(energy, dtype=float), area=area)
-
-    def traction(self):
-        """Differentiate the energy curve with respect to separation.
-
-        Returns:
-            np.ndarray: Traction values computed by finite differences.
-        """
-        return np.gradient(self.energy, self.separation)
-
-    def peak_traction(self):
-        """Return the maximum traction on the curve.
-
-        Returns:
-            float: Peak cohesive traction.
-        """
-        return float(np.max(self.traction()))
-
-    def work_of_separation(self):
-        """Return the work of separation derived from the energy curve.
-
-        Returns:
-            float: Maximum shifted energy, optionally normalized by area.
-        """
-        values = self.energy - np.min(self.energy)
-        if self.area is not None:
-            values = values / self.area
-        return float(np.max(values))
 
 
 class TractionSeparationWorkflow(CalculatorWorkflow):
@@ -144,9 +92,9 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         for ix in range(nx):
             for iy in range(ny):
                 for site_id, (u, v, w, layer) in enumerate(base_sites):
-                    U = (ix + (u % 1.0)) / nx
-                    V = (iy + (v % 1.0)) / ny
-                    cart = U * cell[0] + V * cell[1] + w * cell[2]
+                    u_frac = (ix + (u % 1.0)) / nx
+                    v_frac = (iy + (v % 1.0)) / ny
+                    cart = u_frac * cell[0] + v_frac * cell[1] + w * cell[2]
                     sites.append(
                         {
                             "pos": cart,
@@ -176,10 +124,6 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
                 center_axis=2,
             )
         return slab
-
-    def build_bcc_slab(self):
-        """Deprecated alias of :meth:`build_slab`."""
-        return self.build_slab()
 
     @staticmethod
     def make_gap_from_base(slab, vac):
@@ -237,7 +181,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         return sepas, tracs
 
     @staticmethod
-    def count_surface_H(atoms, z_tol=1.6, adsorbate="H"):
+    def count_surface_adsorbates(atoms, z_tol=1.6, adsorbate="H"):
         """Count adsorbate atoms associated with the top and bottom free surfaces.
 
         Args:
@@ -258,26 +202,37 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         bottom_surface_z = z_host[z_host < zmid].max()
         top_surface_z = z_host[z_host > zmid].min()
 
-        nH_bottom = 0
-        nH_top = 0
+        n_bottom = 0
+        n_top = 0
         for i, symbol in enumerate(symbols):
             if symbol != adsorbate:
                 continue
             dz_bottom = z[i] - bottom_surface_z
             dz_top = top_surface_z - z[i]
             if 0.0 <= dz_bottom <= z_tol:
-                nH_bottom += 1
+                n_bottom += 1
             elif 0.0 <= dz_top <= z_tol:
-                nH_top += 1
-        return nH_top, nH_bottom
+                n_top += 1
+        return n_top, n_bottom
 
+    @classmethod
+    def count_surface_H(cls, atoms, z_tol=1.6, adsorbate="H"):  # noqa: N802 - deprecated alias keeps its name
+        """Deprecated alias of :meth:`count_surface_adsorbates`."""
+        warnings.warn(
+            "count_surface_H is deprecated; use count_surface_adsorbates",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return cls.count_surface_adsorbates(atoms, z_tol=z_tol, adsorbate=adsorbate)
+
+    @renamed_kwargs(nH="n_adsorbates", steps="max_steps")
     def relax_base_structure(
         self,
         atoms,
-        nH,
+        n_adsorbates,
         fmax_cell=1e-3,
         fmax_atoms=1e-2,
-        steps=200000,
+        max_steps=200000,
         optimizer=None,
         cell_optimizer="SciPyFminCG",
     ):
@@ -285,10 +240,10 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
 
         Args:
             atoms: H-decorated slab to relax.
-            nH: Initial number of H atoms, used in logfile names.
+            n_adsorbates: Initial number of H atoms, used in logfile names.
             fmax_cell: Force threshold for the cell relaxation stage.
             fmax_atoms: Force threshold for the atomic relaxation stage.
-            steps: Maximum steps for each optimizer.
+            max_steps: Maximum steps for each optimizer.
             optimizer: Optional atomic optimizer label for this relaxation call.
             cell_optimizer: Optional ``UnitCellFilter`` optimizer label for this
                 relaxation call.
@@ -304,49 +259,50 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             self.calculator,
             optimizer=cell_optimizer,
             fmax=fmax_cell,
-            steps=steps,
-            logfile=self.path(f"{cell_optimizer.lower()}_box_relax_H{nH}.log"),
+            steps=max_steps,
+            logfile=self.path(f"{cell_optimizer.lower()}_box_relax_H{n_adsorbates}.log"),
             cell_filter="unitcell",
         )
         relax(
             atoms,
             optimizer=optimizer,
             fmax=fmax_atoms,
-            steps=steps,
-            logfile=self.path(f"{optimizer.lower()}_relax_H{nH}.log"),
+            steps=max_steps,
+            logfile=self.path(f"{optimizer.lower()}_relax_H{n_adsorbates}.log"),
         )
         atoms.set_constraint()
         return atoms
 
-    def add_hydrogen_sites(self, slab, nH, top_sites, bot_sites):
+    @renamed_kwargs(nH="n_adsorbates")
+    def add_hydrogen_sites(self, slab, n_adsorbates, top_sites, bot_sites):
         """Populate the slab with symmetric H coverages on the two free surfaces.
 
         Args:
             slab: Reference slab without H.
-            nH: Total number of H atoms to add; must be even.
+            n_adsorbates: Total number of H atoms to add; must be even.
             top_sites: Candidate adsorption sites on the top surface.
             bot_sites: Candidate adsorption sites on the bottom surface.
 
         Returns:
             ase.Atoms: Copied slab decorated with H atoms.
         """
-        if nH % 2:
-            raise ValueError(f"nH must be even so both surfaces get the same coverage, got {nH}.")
+        if n_adsorbates % 2:
+            raise ValueError(f"n_adsorbates must be even so both surfaces get the same coverage, got {n_adsorbates}.")
         struct = slab.copy()
-        k_each = nH // 2
+        k_each = n_adsorbates // 2
         chosen_top = top_sites[:k_each]
         chosen_bot = bot_sites[:k_each]
         for site in chosen_top + chosen_bot:
             struct.append(Atom(self.adsorbate, position=site["pos"]))
         return struct
 
-    def _scan_separation_curve(self, base, label, vacuum_values, write_xyz=True):
+    def _scan_separation_curve(self, base, label, separations, write_xyz=True):
         """Evaluate one traction-separation curve for a prepared base slab.
 
         Args:
             base: Relaxed reference slab before opening the separation gap.
             label: Short label used in trajectory and logfile names.
-            vacuum_values: Separation distances used to open the cleavage gap.
+            separations: Separation distances used to open the cleavage gap.
             write_xyz: Whether to save an ``extxyz`` trajectory for the scan.
 
         Returns:
@@ -359,7 +315,7 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         areas = []
         frames = []
 
-        for step_idx, vac in enumerate(vacuum_values):
+        for step_idx, vac in enumerate(separations):
             geom = self.make_gap_from_base(base, vac)
             geom.calc = self.calculator
             energy = geom.get_potential_energy()
@@ -384,9 +340,10 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
 
         return np.array(seps), np.array(energies), np.array(areas)
 
+    @renamed_kwargs(vacuum_values="separations")
     def run_pure_separation(
         self,
-        vacuum_values,
+        separations,
         write_xyz=True,
         optimizer=None,
         cell_optimizer="SciPyFminCG",
@@ -394,47 +351,42 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         """Run a traction-separation calculation for the pure metal slab.
 
         Args:
-            vacuum_values: Separation distances used to open the cleavage gap.
+            separations: Separation distances used to open the cleavage gap.
             write_xyz: Whether to save an ``extxyz`` trajectory for the scan.
             optimizer: Optional atomic optimizer label for the base relaxation.
             cell_optimizer: ``UnitCellFilter`` optimizer label for the base relaxation.
 
         Returns:
-            dict: Separation distances, energies, areas, midpoint tractions,
-            and derived cohesive metrics for the pure slab.
+            TractionSeparationResult: Energies, midpoint tractions (GPa), peak
+            traction and the surface energy from the traction integral.
         """
         slab = self.build_slab()
         base = self.relax_base_structure(
             slab,
-            nH=0,
+            n_adsorbates=0,
             optimizer=optimizer,
             cell_optimizer=cell_optimizer,
         )
         seps, energies, areas = self._scan_separation_curve(
             base,
             label="pure",
-            vacuum_values=vacuum_values,
+            separations=separations,
             write_xyz=write_xyz,
         )
         mid_seps, tractions = self._compute_traction_curve(seps, energies, areas)
-        mid_seps = np.insert(mid_seps, 0, 0.0)
-        tractions = np.insert(tractions, 0, 0.0)
+        return TractionSeparationResult(
+            separations=seps,
+            energies=energies,
+            area=float(areas[0]),
+            midpoint_separations=np.insert(mid_seps, 0, 0.0),
+            tractions=np.insert(tractions, 0, 0.0),
+        )
 
-        return {
-            "separation": seps,
-            "energy": energies,
-            "area": areas,
-            "midpoint_separation": mid_seps,
-            "traction": tractions,
-            "curve": TractionSeparationCurve.from_arrays(seps, energies, area=float(np.mean(areas))),
-            "surface_energy_J_m2": float(_integrate_trapezoid(tractions, mid_seps) * GPA_A_TO_J_PER_M2 / 2.0),
-            "sigma_max_GPa": float(np.max(tractions)),
-        }
-
+    @renamed_kwargs(nH_list="coverages", vacuum_values="separations")
     def run_h_separation(
         self,
-        nH_list,
-        vacuum_values,
+        coverages,
+        separations,
         eps=1e-3,
         z_tol=1.6,
         write_xyz=True,
@@ -444,8 +396,8 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         """Run traction-separation scans across a list of H coverages.
 
         Args:
-            nH_list: Iterable of H counts to scan.
-            vacuum_values: Separation distances used to open the cleavage gap.
+            coverages: Iterable of H counts to scan.
+            separations: Separation distances used to open the cleavage gap.
             eps: Small z offset used when generating adsorption sites.
             z_tol: Distance cutoff used when counting surface H atoms.
             write_xyz: Whether to save an ``extxyz`` trajectory for each coverage.
@@ -462,65 +414,65 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         top_sites = [site for site in all_sites if site["layer"] == "top"]
         bot_sites = [site for site in all_sites if site["layer"] == "bottom"]
 
-        ts_data = {nH: {"x": None, "ys": []} for nH in nH_list}
+        ts_data = {n_adsorbates: {"x": None, "ys": []} for n_adsorbates in coverages}
         effective_cov = {}
-        manifest = ["# nH\tvacuum_A\n"]
+        manifest = ["# n_adsorbates\tvacuum_A\n"]
 
-        for nH in nH_list:
-            base = self.add_hydrogen_sites(slab, nH, top_sites, bot_sites)
+        for n_adsorbates in coverages:
+            base = self.add_hydrogen_sites(slab, n_adsorbates, top_sites, bot_sites)
             base = self.relax_base_structure(
                 base,
-                nH=nH,
+                n_adsorbates=n_adsorbates,
                 optimizer=optimizer,
                 cell_optimizer=cell_optimizer,
             )
             seps_arr, eners_arr, areas_arr = self._scan_separation_curve(
                 base,
-                label=f"H{nH}",
-                vacuum_values=vacuum_values,
+                label=f"H{n_adsorbates}",
+                separations=separations,
                 write_xyz=write_xyz,
             )
             for vac in seps_arr:
-                manifest.append(f"{nH}\t{vac:.6f}\n")
-            nH_top, nH_bottom = self.count_surface_H(base, z_tol=z_tol, adsorbate=self.adsorbate)
-            effective_cov[nH] = nH_top + nH_bottom
+                manifest.append(f"{n_adsorbates}\t{vac:.6f}\n")
+            n_top, n_bottom = self.count_surface_adsorbates(base, z_tol=z_tol, adsorbate=self.adsorbate)
+            effective_cov[n_adsorbates] = n_top + n_bottom
             mid_seps, tracs = self._compute_traction_curve(seps_arr, eners_arr, areas_arr)
             mid_seps = np.insert(mid_seps, 0, 0.0)
             tracs = np.insert(tracs, 0, 0.0)
 
-            if ts_data[nH]["x"] is None:
-                ts_data[nH]["x"] = mid_seps
-            elif not np.allclose(ts_data[nH]["x"], mid_seps):
+            if ts_data[n_adsorbates]["x"] is None:
+                ts_data[n_adsorbates]["x"] = mid_seps
+            elif not np.allclose(ts_data[n_adsorbates]["x"], mid_seps):
                 raise RuntimeError("Midpoint separations differ between H coverages.")
-            ts_data[nH]["ys"].append(tracs)
+            ts_data[n_adsorbates]["ys"].append(tracs)
 
         manifest_path = self.path("manifest_all_seeds.txt")
         with open(manifest_path, "w", encoding="utf-8") as file:
             file.writelines(manifest)
 
-        nH_sorted = sorted(nH_list)
-        Nmax_surface = 2 * len(top_sites)
+        n_sorted = sorted(coverages)
+        n_max_surface = 2 * len(top_sites)
         theta_eff = {}
         gamma_data = {}
         sigma_max = {}
         mean_ts = {}
         std_ts = {}
 
-        for nH in nH_sorted:
-            x = ts_data[nH]["x"]
-            ys = np.vstack(ts_data[nH]["ys"])
+        for n_adsorbates in n_sorted:
+            x = ts_data[n_adsorbates]["x"]
+            ys = np.vstack(ts_data[n_adsorbates]["ys"])
             mean_y = ys.mean(axis=0)
             std_y = ys.std(axis=0)
-            mean_ts[nH] = mean_y
-            std_ts[nH] = std_y
+            mean_ts[n_adsorbates] = mean_y
+            std_ts[n_adsorbates] = std_y
 
-            nH_surf = effective_cov.get(nH, 0)
-            theta = nH_surf / Nmax_surface
-            theta_eff[nH] = theta
+            n_surface = effective_cov.get(n_adsorbates, 0)
+            theta = n_surface / n_max_surface
+            theta_eff[n_adsorbates] = theta
 
             area_GPa_A = _integrate_trapezoid(mean_y, x)
-            gamma_data[nH] = area_GPa_A * GPA_A_TO_J_PER_M2 / 2.0
-            sigma_max[nH] = mean_y.max()
+            gamma_data[n_adsorbates] = area_GPa_A * GPA_A_TO_J_PER_M2 / 2.0
+            sigma_max[n_adsorbates] = mean_y.max()
 
         results = {
             "ts_data": ts_data,
@@ -530,38 +482,30 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             "sigma_max": sigma_max,
             "mean_ts": mean_ts,
             "std_ts": std_ts,
-            "nH_sorted": nH_sorted,
+            "nH_sorted": n_sorted,
             "manifest_path": manifest_path,
         }
         self._write_outputs(results)
         return results
 
-    def run_coverage_scan(self, *args, **kwargs):
-        """Backward-compatible alias for ``run_h_separation``.
-
-        Returns:
-            dict: Results dictionary returned by ``run_h_separation``.
-        """
-        return self.run_h_separation(*args, **kwargs)
-
     def _write_outputs(self, results):
         """Write text summaries and plots for a completed H-coverage scan.
 
         Args:
-            results: Results dictionary returned by ``run_coverage_scan``.
+            results: Results dictionary returned by ``run_h_separation``.
         """
         ts_txt = self.path("TS_curves_with_effective_coverage.txt")
         with open(ts_txt, "w", encoding="utf-8") as file:
             file.write("# theta_eff  nH_init  nH_surface  sep_A  mean_stress_GPa  std_stress_GPa\n")
-            for nH in results["nH_sorted"]:
-                theta = results["theta_eff"][nH]
-                nH_surf = results["effective_cov"].get(nH, 0)
-                x = results["ts_data"][nH]["x"]
-                mean_y = results["mean_ts"][nH]
-                std_y = results["std_ts"][nH]
-                for sep, mean_val, std_val in zip(x, mean_y, std_y):
+            for n_adsorbates in results["nH_sorted"]:
+                theta = results["theta_eff"][n_adsorbates]
+                n_surface = results["effective_cov"].get(n_adsorbates, 0)
+                x = results["ts_data"][n_adsorbates]["x"]
+                mean_y = results["mean_ts"][n_adsorbates]
+                std_y = results["std_ts"][n_adsorbates]
+                for sep, mean_val, std_val in zip(x, mean_y, std_y, strict=True):
                     file.write(
-                        f"{theta:8.5f}  {nH:3d}  {nH_surf:3d}  "
+                        f"{theta:8.5f}  {n_adsorbates:3d}  {n_surface:3d}  "
                         f"{sep:10.5f}  {mean_val:12.6f}  {std_val:12.6f}\n"
                     )
                 file.write("\n")
@@ -569,37 +513,37 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         gamma_txt = self.path("surface_energy_from_TS_all_seeds.txt")
         with open(gamma_txt, "w", encoding="utf-8") as file:
             file.write("# theta_eff  nH_init  nH_surface  gamma_J_per_m2\n")
-            for nH in results["nH_sorted"]:
-                theta = results["theta_eff"][nH]
-                nH_surf = results["effective_cov"].get(nH, 0)
-                gamma = results["gamma_data"][nH]
-                file.write(f"{theta:8.5f}  {nH:3d}  {nH_surf:3d}  {gamma:.8f}\n")
+            for n_adsorbates in results["nH_sorted"]:
+                theta = results["theta_eff"][n_adsorbates]
+                n_surface = results["effective_cov"].get(n_adsorbates, 0)
+                gamma = results["gamma_data"][n_adsorbates]
+                file.write(f"{theta:8.5f}  {n_adsorbates:3d}  {n_surface:3d}  {gamma:.8f}\n")
 
         theta_sigma_txt = self.path("theta_sigma_max.txt")
         with open(theta_sigma_txt, "w", encoding="utf-8") as file:
             file.write("# theta_eff  nH_init  nH_surface  sigma_max_GPa\n")
-            for nH in results["nH_sorted"]:
-                theta = results["theta_eff"][nH]
-                nH_surf = results["effective_cov"].get(nH, 0)
-                sigma = results["sigma_max"][nH]
-                file.write(f"{theta:8.5f}  {nH:3d}  {nH_surf:3d}  {sigma:12.6f}\n")
+            for n_adsorbates in results["nH_sorted"]:
+                theta = results["theta_eff"][n_adsorbates]
+                n_surface = results["effective_cov"].get(n_adsorbates, 0)
+                sigma = results["sigma_max"][n_adsorbates]
+                file.write(f"{theta:8.5f}  {n_adsorbates:3d}  {n_surface:3d}  {sigma:12.6f}\n")
 
-        nH_sorted = results["nH_sorted"]
+        n_sorted = results["nH_sorted"]
 
         fig, ax = plt.subplots(figsize=(7, 5.5))
         cmap = plt.get_cmap("viridis")
         norm = Normalize(vmin=0.0, vmax=1.0)
 
-        for nH in nH_sorted:
-            x = results["ts_data"][nH]["x"]
-            mean_y = results["mean_ts"][nH]
-            std_y = results["std_ts"][nH]
-            color = cmap(norm(results["theta_eff"][nH]))
+        for n_adsorbates in n_sorted:
+            x = results["ts_data"][n_adsorbates]["x"]
+            mean_y = results["mean_ts"][n_adsorbates]
+            std_y = results["std_ts"][n_adsorbates]
+            color = cmap(norm(results["theta_eff"][n_adsorbates]))
             ax.plot(x, mean_y, lw=2.0, marker="v", color=color)
             ax.fill_between(x, mean_y - std_y, mean_y + std_y, color=color, alpha=0.2)
 
-        xmin = min(results["ts_data"][nH]["x"].min() for nH in nH_sorted)
-        xmax = max(results["ts_data"][nH]["x"].max() for nH in nH_sorted)
+        xmin = min(results["ts_data"][n_adsorbates]["x"].min() for n_adsorbates in n_sorted)
+        xmax = max(results["ts_data"][n_adsorbates]["x"].max() for n_adsorbates in n_sorted)
         xx = np.linspace(xmin, xmax, 200)
         ax.plot(xx, np.zeros_like(xx), "k-", lw=1.0, alpha=0.5)
         ax.set_xlabel("Separation distance (Å)")
@@ -615,11 +559,11 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         plt.close(fig)
 
         fig, ax = plt.subplots(figsize=(7, 5.0))
-        thetas = np.array([results["theta_eff"][nH] for nH in nH_sorted])
-        gammas = np.array([results["gamma_data"][nH] for nH in nH_sorted])
+        thetas = np.array([results["theta_eff"][n_adsorbates] for n_adsorbates in n_sorted])
+        gammas = np.array([results["gamma_data"][n_adsorbates] for n_adsorbates in n_sorted])
         colors = plt.get_cmap("viridis")(thetas)
         ax.bar(thetas, gammas, width=0.03, color=colors, edgecolor="black")
-        for theta, gamma in zip(thetas, gammas):
+        for theta, gamma in zip(thetas, gammas, strict=True):
             ax.text(theta, gamma, f"{gamma:.2f}", ha="center", va="bottom", fontsize=9)
         ax.set_xticks(thetas, [f"{theta:.2f}" for theta in thetas])
         ax.set_xlabel(r"Effective H coverage $\theta$")
@@ -630,50 +574,48 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
         plt.close(fig)
 
         fig, ax = plt.subplots(figsize=(6.5, 4.5))
-        sigma_vals = np.array([results["sigma_max"][nH] for nH in nH_sorted])
+        sigma_vals = np.array([results["sigma_max"][n_adsorbates] for n_adsorbates in n_sorted])
         ax.plot(thetas, sigma_vals, marker="o", linestyle="-")
         ax.set_xlabel(r"Effective H coverage $\theta$")
         ax.set_ylabel(r"Maximum normal stress $\sigma_\mathrm{max}$ (GPa)")
-        ax.set_title(r"$\theta$–$\sigma_\mathrm{max}$ relation from TS curves", fontsize=12)
+        ax.set_title(r"$\theta$-$\sigma_\mathrm{max}$ relation from TS curves", fontsize=12)
         fig.tight_layout()
         fig.savefig(self.path("theta_vs_sigma_max.png"), dpi=300)
         plt.close(fig)
 
     @staticmethod
-    def save_pure_separation(results, path) -> str:
+    def save_pure_separation(results: TractionSeparationResult, path) -> str:
         """Write the midpoint traction curve as ``separation,traction`` CSV (Angstrom, GPa).
 
         The columns match the packaged reference files.
 
         Args:
-            results: Results dictionary returned by ``run_pure_separation``.
+            results: Result returned by :meth:`run_pure_separation`.
             path: Output CSV path.
 
         Returns:
             str: The saved path.
         """
-        data = np.column_stack([results["midpoint_separation"], results["traction"]])
-        np.savetxt(path, data, delimiter=",", header="separation,traction", comments="", fmt="%.10g")
-        return os.fspath(path)
+        return results.to_csv(path)
 
-    def plot_pure_separation(self, results, save_name="pure_traction_separation.png", label=None) -> str:
-        """Plot stress versus separation for a pure-metal traction-separation run.
+    def plot_pure_separation(
+        self, results: TractionSeparationResult, save_name="pure_traction_separation.png", label=None
+    ) -> str:
+        """Plot traction against separation for a pure-slab run.
 
         To overlay other curves, such as reference data, call
         :func:`atomdefectkit.plotting.plot_traction_separation` with a mapping.
 
         Args:
-            results: Results dictionary returned by ``run_pure_separation``.
-            save_name: Output figure name saved inside ``working_dir``.
+            results: Result returned by :meth:`run_pure_separation`.
+            save_name: Output figure name inside ``working_dir``.
             label: Optional legend label.
 
         Returns:
             str: Path to the saved figure.
         """
-        curve = (np.asarray(results["midpoint_separation"]), np.asarray(results["traction"]))
-        return plotting.plot_traction_separation(
-            {label: curve} if label else curve, self.path(save_name)
-        )
+        curve = (results.midpoint_separations, results.tractions)
+        return plotting.plot_traction_separation({label: curve} if label else curve, self.path(save_name))
 
     def plot_h_separation(self, results, save_name="h_traction_separation.png") -> str:
         """Plot stress versus separation for H-decorated traction-separation runs.
@@ -686,7 +628,10 @@ class TractionSeparationWorkflow(CalculatorWorkflow):
             str: Path to the saved figure.
         """
         curves = {
-            f"nH={nH}": (np.asarray(results["ts_data"][nH]["x"]), np.asarray(results["mean_ts"][nH]))
-            for nH in results["nH_sorted"]
+            f"nH={n}": (np.asarray(results["ts_data"][n]["x"]), np.asarray(results["mean_ts"][n]))
+            for n in results["nH_sorted"]
         }
         return plotting.plot_traction_separation(curves, self.path(save_name), title="Traction-Separation Curves")
+
+
+__all__ = ["TractionSeparationCurve", "TractionSeparationWorkflow"]

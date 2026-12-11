@@ -4,8 +4,9 @@ import pytest
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties, register_step
-from atomdefectkit.benchmarks import ALL_STEPS, run_benchmark, safe_label
+from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.steps import STEP_REGISTRY, get_step, resolve_steps, step_options
+from atomdefectkit.utils.paths import safe_label
 
 
 @pytest.fixture
@@ -17,8 +18,9 @@ def clean_steps():
 
 
 def test_built_in_steps_are_registered_in_run_order():
-    assert tuple(STEP_REGISTRY)[: len(ALL_STEPS)] == ALL_STEPS
-    for name in ALL_STEPS[1:]:
+    built_in = ("basic", "phonon", "stacking_fault", "traction_separation", "screw")
+    assert tuple(STEP_REGISTRY)[: len(built_in)] == built_in
+    for name in built_in[1:]:
         assert get_step(name).requires == ("basic",)
 
 
@@ -83,23 +85,6 @@ def test_unknown_options_fail_before_any_calculation(tmp_path):
     with pytest.raises(ValueError, match="Unknown option"):
         run_benchmark(workflow, "Nb", step_options={"screw": {"n_imgs": 3}})
     assert not (tmp_path / "results.json").exists()
-
-
-def test_legacy_keywords_map_to_step_options(tmp_path, monkeypatch):
-    captured = {}
-    monkeypatch.setattr("atomdefectkit.benchmarks.resolve_steps", lambda steps: [])
-    monkeypatch.setattr(
-        "atomdefectkit.benchmarks.merge_step_options",
-        lambda order, overrides: captured.update(overrides) or {},
-    )
-    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
-
-    run_benchmark(workflow, "Nb", sf_num_steps={"110": 50}, ts_cell_optimizer="SciPyFminCG")
-
-    assert captured == {
-        "stacking_fault": {"num_steps": {"110": 50}},
-        "traction_separation": {"cell_optimizer": "SciPyFminCG"},
-    }
 
 
 @pytest.mark.parametrize(

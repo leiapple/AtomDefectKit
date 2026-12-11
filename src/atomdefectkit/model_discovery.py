@@ -11,7 +11,6 @@ def discover_models() -> list[str]:
     Returns:
         list[str]: List of available model names
     """
-
     models = []
 
     for _, module_name, _ in pkgutil.iter_modules(models_pkg.__path__):

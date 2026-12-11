@@ -11,7 +11,6 @@ from atomdefectkit.data import (
     available_reference_materials,
     reference_file,
     reference_manifest,
-    reference_path,
 )
 from atomdefectkit.materials import available_materials, get_material
 
@@ -55,19 +54,6 @@ def test_missing_reference_data_returns_none():
         reference_file("V", "not-a-kind")
 
 
-def test_legacy_reference_path_maps_old_file_names():
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("stacking_fault", "V_110.csv") == reference_file("V", "stacking_fault", "110")
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("basic_properties", "dft_W.json") == reference_file("W", "basic_properties")
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("traction_separation", "ts_Nb_110.csv") == reference_file(
-            "Nb", "traction_separation", "110"
-        )
-    with pytest.warns(DeprecationWarning):
-        assert reference_path("peierls_barrier", "Ta_bcc_VASP.csv") == reference_file("Ta", "peierls_barrier")
-
-
 def test_packaged_112_curves_are_stored_in_workflow_order():
     # The {112} curves used to be reversed at plot time; they are now stored
     # reversed, so the first point is the old last point and no reordering happens.
@@ -82,7 +68,7 @@ def test_stacking_fault_curve_csv_round_trip_uses_reference_columns(tmp_path):
     loaded = StackingFaultCurve.from_csv(path, label="Model")
 
     assert (tmp_path / "stacking_fault_110.csv").read_text().splitlines()[0] == "reaction_coordinate,energy_J_per_m2"
-    assert np.allclose(loaded.displacements, curve.displacements)
+    assert np.allclose(loaded.reaction_coordinate, curve.reaction_coordinate)
     assert np.allclose(loaded.energies, curve.energies)
     assert loaded.label == "Model"
 

@@ -169,7 +169,7 @@ def plot_phonon_dispersion(result: PhononResult, save_path, title=None) -> str:
         title: Optional title; defaults to ``"<formula> phonon dispersion"``.
     """
     fig, ax = plt.subplots(figsize=(6, 4))
-    for distances, frequencies in zip(result.distances, result.frequencies):
+    for distances, frequencies in zip(result.distances, result.frequencies, strict=True):
         frequencies = np.asarray(frequencies)
         if frequencies.ndim == 1:
             frequencies = frequencies[:, None]
@@ -223,7 +223,7 @@ def plot_stacking_fault(curves, save_path, title="Stacking-Fault Curve") -> str:
         title: Figure title.
     """
     curves = _as_datasets(curves, lambda c: hasattr(c, "energies"))
-    data = {label: (curve.displacements, np.asarray(curve.energies) * J_TO_MJ) for label, curve in curves.items()}
+    data = {label: (curve.reaction_coordinate, np.asarray(curve.energies) * J_TO_MJ) for label, curve in curves.items()}
     return _plot_curves(data, "Reaction Coordinate", "Energy (mJ/m²)", title, save_path)
 
 
@@ -250,7 +250,7 @@ def plot_peierls_barrier(barriers, save_path, title="Peierls Barrier") -> str:
         title: Figure title.
     """
     barriers = _as_datasets(barriers, lambda b: isinstance(b, PeierlsBarrierResult))
-    data = {label: (b.reaction_coordinate, b.energy_mev) for label, b in barriers.items()}
+    data = {label: (b.reaction_coordinate, b.energies_mev) for label, b in barriers.items()}
     return _plot_curves(data, "Reaction coordinate", "Energy (meV)", title, save_path, figsize=(4, 4))
 
 

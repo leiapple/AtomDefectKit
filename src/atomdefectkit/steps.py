@@ -22,6 +22,7 @@ changed per run with ``step_options={"my_property": {"n_points": 20}}``.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -40,6 +41,8 @@ class Step:
         requires: Steps that must run first; they are added automatically.
         options: Option names and default values; see :func:`step_options`.
         description: One-line description, taken from the docstring by default.
+        renamed_options: Old option names mapped to their new names; old names
+            are still accepted, with a ``DeprecationWarning``.
     """
 
     name: str
@@ -47,10 +50,12 @@ class Step:
     requires: tuple[str, ...] = ()
     options: Mapping[str, Any] = field(default_factory=dict)
     description: str = ""
+    renamed_options: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "requires", tuple(self.requires))
         object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+        object.__setattr__(self, "renamed_options", MappingProxyType(dict(self.renamed_options)))
 
 
 #: Registered steps, in registration order.
@@ -63,6 +68,7 @@ def register_step(
     requires: Iterable[str] = (),
     options: Mapping[str, Any] | None = None,
     overwrite: bool = False,
+    renamed_options: Mapping[str, str] | None = None,
 ):
     """Register ``function(ctx)`` as a benchmark step; use as a decorator.
 
@@ -71,6 +77,7 @@ def register_step(
         requires: Steps whose results this step reads from ``ctx.results``.
         options: Option names and their default values.
         overwrite: Replace a step registered under the same name.
+        renamed_options: Old option names mapped to their new names.
 
     Raises:
         ValueError: If ``name`` is already registered and ``overwrite`` is False.
@@ -80,7 +87,9 @@ def register_step(
         if name in STEP_REGISTRY and not overwrite:
             raise ValueError(f"Benchmark step {name!r} is already registered.")
         description = (function.__doc__ or "").strip().splitlines()[0] if function.__doc__ else ""
-        STEP_REGISTRY[name] = Step(name, function, tuple(requires), options or {}, description)
+        STEP_REGISTRY[name] = Step(
+            name, function, tuple(requires), options or {}, description, renamed_options or {}
+        )
         return function
 
     return decorator
@@ -141,6 +150,19 @@ def resolve_steps(steps: Iterable[str]) -> list[str]:
     return ordered
 
 
+def _rename_options(step: Step, values: Mapping[str, Any]) -> dict:
+    renamed = {}
+    for key, value in values.items():
+        if key in step.renamed_options:
+            new = step.renamed_options[key]
+            warnings.warn(
+                f"Option {key!r} of step {step.name!r} is deprecated; use {new!r}.", DeprecationWarning, stacklevel=4
+            )
+            key = new
+        renamed[key] = value
+    return renamed
+
+
 def step_options(steps: Iterable[str], overrides: Mapping[str, Mapping[str, Any]] | None = None) -> dict:
     """Merge per-step option overrides over each step's defaults.
 
@@ -155,7 +177,7 @@ def step_options(steps: Iterable[str], overrides: Mapping[str, Mapping[str, Any]
     Raises:
         ValueError: For an unknown step or option name.
     """
-    overrides = dict(overrides or {})
+    overrides = {name: _rename_options(get_step(name), values) for name, values in (overrides or {}).items()}
     for name, values in overrides.items():
         step = get_step(name)
         unknown = set(values) - set(step.options)
@@ -188,10 +210,12 @@ class BenchmarkContext:
 
     @property
     def calculator(self):
+        """ASE calculator of the workflow being benchmarked."""
         return self.workflow.calculator
 
     @property
     def working_dir(self) -> str:
+        """Directory the workflow writes its outputs to."""
         return self.workflow.working_dir
 
     def path(self, *parts) -> str:

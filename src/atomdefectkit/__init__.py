@@ -3,7 +3,6 @@
 from atomdefectkit.b2 import (
     B2Crystal,
     B2PeierlsBarrier,
-    B2SlipSystem,
     B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
@@ -25,23 +24,21 @@ from atomdefectkit.results import (
     PeierlsBarrierResult,
     PhononResult,
     PointDefectResult,
+    StackingFaultCurve,
     SurfaceEnergyResult,
-)
-from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
-from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
-from atomdefectkit.traction_separation import (
     TractionSeparationCurve,
-    TractionSeparationWorkflow,
+    TractionSeparationResult,
 )
+from atomdefectkit.stacking_fault import StackingFaultWorkflow
+from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
+from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 __all__ = [
-    "B2Crystal",
-    "B2PeierlsBarrier",
-    "B2SlipSystem",
-    "B2Workflow",
-    "estimate_sinusoidal_peierls_stress",
     "MODEL_METADATA",
     "MODEL_REGISTRY",
+    "B2Crystal",
+    "B2PeierlsBarrier",
+    "B2Workflow",
     "BasicProperties",
     "BenchmarkContext",
     "CrystalPrototype",
@@ -52,14 +49,16 @@ __all__ = [
     "PhononResult",
     "PointDefectResult",
     "StackingFaultCurve",
-    "SurfaceEnergyResult",
     "StackingFaultWorkflow",
+    "SurfaceEnergyResult",
     "TractionSeparationCurve",
+    "TractionSeparationResult",
     "TractionSeparationWorkflow",
     "available_materials",
     "available_model_metadata",
     "available_models",
     "available_steps",
+    "estimate_sinusoidal_peierls_stress",
     "get_material",
     "load_model",
     "register_material",

@@ -13,8 +13,8 @@ from ase.build import bulk
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties, StackingFaultWorkflow, TractionSeparationWorkflow
-from atomdefectkit.benchmarks import run_bcc_benchmark
-from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier
+from atomdefectkit.benchmarks import run_benchmark
+from atomdefectkit.neb import PeierlsBarrier
 
 
 @pytest.fixture
@@ -60,17 +60,30 @@ def test_surface_and_vacancy_energies_are_physical(cu_workflow):
 
 def test_stacking_fault_returns_a_labelled_curve_and_writes_no_text_or_figures(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
-    workflow = StackingFaultWorkflow(atoms, EMT(), formula="Cu", info="EMT", working_dir=tmp_path)
-    kwargs = dict(a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False)
+    workflow = StackingFaultWorkflow(atoms, EMT(), material="Cu", label="EMT", working_dir=tmp_path)
+    kwargs = dict(
+        direction=(1, 0, 0), transverse_direction=(0, 1, 0), plane=(0, 0, 1),
+        translation=0.5, n_layers=6, n_points=2, write_xyz=False,
+    )
 
     curve = workflow.calculate(**kwargs)
-    energies = workflow.stacking_fault(**kwargs)
 
     assert curve.label == "EMT"
-    assert np.allclose(curve.displacements, [0.0, 0.5, 1.0])
+    assert np.allclose(curve.reaction_coordinate, [0.0, 0.5, 1.0])
     assert curve.energies[0] == 0.0
-    assert energies == pytest.approx(curve.energies.tolist())
     assert not list(tmp_path.glob("*.out")) and not list(tmp_path.glob("*.png")) and not list(tmp_path.glob("*.txt"))
+
+
+def test_stacking_fault_accepts_deprecated_argument_names(tmp_path):
+    atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
+    with pytest.warns(DeprecationWarning, match="formula"):
+        workflow = StackingFaultWorkflow(atoms, EMT(), formula="Cu", info="EMT", working_dir=tmp_path)
+    with pytest.warns(DeprecationWarning, match="num_steps"):
+        curve = workflow.calculate(
+            a=(1, 0, 0), b=(0, 1, 0), miller=(0, 0, 1), distance=0.5, layers=6, num_steps=2, write_xyz=False
+        )
+    assert curve.label == "EMT"
+    assert len(curve.energies) == 3
 
 
 def test_pure_traction_separation_runs(tmp_path):
@@ -80,17 +93,19 @@ def test_pure_traction_separation_runs(tmp_path):
     )
 
     results = workflow.run_pure_separation(
-        vacuum_values=np.linspace(0.0, 4.0, 9), write_xyz=False, cell_optimizer="FIRE"
+        separations=np.linspace(0.0, 4.0, 9), write_xyz=False, cell_optimizer="FIRE"
     )
 
-    assert results["sigma_max_GPa"] > 0.0
-    assert results["surface_energy_J_m2"] > 0.0
-    assert len(results["traction"]) == 9
+    assert results.sigma_max_gpa > 0.0
+    assert results.surface_energy_j_per_m2 > 0.0
+    assert len(results.tractions) == 9
+    with pytest.warns(DeprecationWarning, match="Dictionary access"):
+        assert np.array_equal(results["traction"], results.tractions)
 
     csv_path = workflow.save_pure_separation(results, tmp_path / "traction_separation_100.csv")
     figure = workflow.plot_pure_separation(results)
     data = np.genfromtxt(csv_path, delimiter=",", names=True)
-    assert np.allclose(data["traction"], results["traction"])
+    assert np.allclose(data["traction"], results.tractions)
     assert figure.endswith("pure_traction_separation.png")
 
 
@@ -98,7 +113,7 @@ def test_odd_hydrogen_count_is_rejected(tmp_path):
     atoms = bulk("Cu", "fcc", a=3.59, cubic=True)
     workflow = TractionSeparationWorkflow(atoms, EMT(), surface_index=(1, 0, 0), working_dir=tmp_path)
 
-    with pytest.raises(ValueError, match="nH must be even"):
+    with pytest.raises(ValueError, match="n_adsorbates must be even"):
         workflow.add_hydrogen_sites(atoms, 3, [], [])
 
 
@@ -110,7 +125,7 @@ def test_neb_pbc_unwrap_matches_brute_force_search():
     final.positions += rng.normal(scale=0.3, size=(20, 3))
     final.wrap()
 
-    unwrapped = BCCScrewDislocPeierlsBarrier._fix_pbc_issues(initial, final)
+    unwrapped = PeierlsBarrier._fix_pbc_issues(initial, final)
 
     expected = final.get_positions()
     for i, vec in enumerate(final.positions - initial.positions):
@@ -122,14 +137,14 @@ def test_neb_pbc_unwrap_matches_brute_force_search():
 
 def test_benchmark_rejects_unknown_steps(cu_workflow):
     with pytest.raises(ValueError, match="Unknown benchmark step 'not-a-step'"):
-        run_bcc_benchmark(cu_workflow, "Nb", steps=["basic", "not-a-step"])
+        run_benchmark(cu_workflow, "Nb", steps=["basic", "not-a-step"])
 
 
 def test_benchmark_basic_step_runs_end_to_end(tmp_path):
     # EMT has no BCC parameters, so this only checks that the pipeline runs.
     workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
 
-    results = run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, label="EMT", steps=["basic"])
+    results = run_benchmark(workflow, "Cu", initial_a0=2.87, label="EMT", steps=["basic"])
 
     saved = json.loads((tmp_path / "basic_properties.json").read_text())
     summary = json.loads((tmp_path / "results.json").read_text())
@@ -147,7 +162,7 @@ def test_benchmark_basic_step_runs_end_to_end(tmp_path):
 def test_benchmark_without_plots_writes_no_figures(tmp_path):
     workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
 
-    run_bcc_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
+    run_benchmark(workflow, "Cu", initial_a0=2.87, steps=["basic"], plot=False,
                       step_options={"basic": {"eos_scales": (0.97, 1.03, 7)}})
 
     assert not (tmp_path / "figures").exists()

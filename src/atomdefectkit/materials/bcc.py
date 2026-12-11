@@ -59,8 +59,12 @@ BCC_PHONON = PhononPath(
 
 #: Generalized stacking faults: a 1/2<111> translation on {110} and {112}.
 BCC_STACKING_FAULTS = {
-    "110": SlipSystem(plane=(1, -1, 0), direction=(1, 1, -1), translation_fraction=0.5, name="110", layers=30),
-    "112": SlipSystem(plane=(1, 1, 2), direction=(1, 1, -1), translation_fraction=0.5, name="112", layers=40),
+    "110": SlipSystem(
+        plane=(1, -1, 0), direction=(1, 1, -1), translation_fraction=0.5, name="110", layers=30, n_points=20
+    ),
+    "112": SlipSystem(
+        plane=(1, 1, 2), direction=(1, 1, -1), translation_fraction=0.5, name="112", layers=40, n_points=40
+    ),
 }
 
 #: The 1/2<111>{110} screw dislocation.

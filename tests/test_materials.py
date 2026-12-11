@@ -9,15 +9,8 @@ from ase.build import bulk
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties
-from atomdefectkit.b2 import B2Crystal, B2SlipSystem
-from atomdefectkit.benchmarks import (
-    BCC_INTERSTITIALS,
-    BCC_PHONON_PATH,
-    BCC_SPECIAL_POINTS,
-    BCC_STACKING_FAULTS,
-    BCC_TS_SURFACES,
-    run_benchmark,
-)
+from atomdefectkit.b2 import B2Crystal
+from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.materials import (
     B2,
     BCC,
@@ -26,15 +19,13 @@ from atomdefectkit.materials import (
     InterstitialSite,
     Material,
     PhononPath,
-    SlipSystem,
     available_materials,
     bcc_material,
     get_material,
     register_material,
     resolve_material,
 )
-from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier, PeierlsBarrier
-from atomdefectkit.screw import BCCScrewDislocation, ScrewDislocation
+from atomdefectkit.screw import ScrewDislocation
 from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 
@@ -75,25 +66,32 @@ def test_packaged_bcc_metals_are_registered():
 
 def test_bcc_prototype_matches_previous_hard_coded_values():
     # Values that were hard-coded in benchmarks.py, screw.py and neb.py before the materials layer.
-    assert BCC_INTERSTITIALS == {
-        "octahedral": {"position": [0.5, 0.5, 0.0], "dumbbell": False},
-        "tetrahedral": {"position": [0.25, 0.5, 0.0], "dumbbell": False},
-        "inter_100": {"position": [[0.5, 0.5, 0.2], [0.5, 0.5, 0.8]], "dumbbell": True},
-        "inter_110": {"position": [[0.3, 0.3, 0.5], [0.7, 0.7, 0.5]], "dumbbell": True},
-        "inter_111": {"position": [[0.33, 0.33, 0.33], [0.7, 0.7, 0.7]], "dumbbell": True},
+    sites = {
+        name: (site.position, site.dumbbell) for name, site in BCC.interstitials.items()
     }
-    assert BCC_SPECIAL_POINTS == {
+    assert sites == {
+        "octahedral": ((0.5, 0.5, 0.0), False),
+        "tetrahedral": ((0.25, 0.5, 0.0), False),
+        "inter_100": (((0.5, 0.5, 0.2), (0.5, 0.5, 0.8)), True),
+        "inter_110": (((0.3, 0.3, 0.5), (0.7, 0.7, 0.5)), True),
+        "inter_111": (((0.33, 0.33, 0.33), (0.7, 0.7, 0.7)), True),
+    }
+    assert dict(BCC.phonon.special_points) == {
         "G": (0.0, 0.0, 0.0),
         "H": (0.5, -0.5, 0.5),
         "N": (0.0, 0.0, 0.5),
         "P": (0.25, 0.25, 0.25),
     }
-    assert BCC_PHONON_PATH == [["N", "G", "H", "P", "G"]]
-    assert BCC_STACKING_FAULTS == {
-        "110": {"a": (1, 1, -1), "b": (1, 1, 2), "miller": (1, -1, 0), "layers": 30},
-        "112": {"a": (1, 1, -1), "b": (-1, 1, 0), "miller": (1, 1, 2), "layers": 40},
+    assert BCC.phonon.labels_path == [["N", "G", "H", "P", "G"]]
+    slips = {
+        label: (slip.direction, slip.transverse_direction, slip.plane, slip.layers)
+        for label, slip in BCC.stacking_faults.items()
     }
-    assert BCC_TS_SURFACES == [(1, 0, 0), (1, 1, 0)]
+    assert slips == {
+        "110": ((1, 1, -1), (1, 1, 2), (1, -1, 0), 30),
+        "112": ((1, 1, -1), (-1, 1, 0), (1, 1, 2), 40),
+    }
+    assert BCC.traction_surfaces == ((1, 0, 0), (1, 1, 0))
     assert BCC.surfaces == ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 1, 2))
     a0 = 3.2
     assert BCC.stacking_faults["110"].translation_distance(a0) == pytest.approx(a0 / 2)
@@ -141,7 +139,6 @@ def test_b2_crystal_uses_the_b2_prototype():
     built = material.build()
     assert built.get_chemical_symbols() == crystal.build().get_chemical_symbols()
     assert np.array_equal(built.arrays["b2_sublattice"], [0, 1])
-    assert B2SlipSystem is SlipSystem
     assert set(B2.stacking_faults) == {"{011}<100>", "{1-10}<111>"}
 
 
@@ -150,20 +147,9 @@ def test_screw_workflow_needs_a_screw_geometry(tmp_path):
     with pytest.raises(ValueError, match="defines no screw-dislocation geometry"):
         ScrewDislocation(material, 2.88, np.eye(6), calculator=None, working_dir=tmp_path)
 
-    legacy = BCCScrewDislocation("W", 3.16, np.eye(6) * 100, calculator=None, working_dir=tmp_path)
-    assert legacy.material is not None and legacy.geometry is BCC.screw
-    assert np.allclose(legacy.peierls_offset(), [3.16 * np.sqrt(6) / 3, 0, 0])
-
-
-def test_peierls_barrier_accepts_deprecated_argument_names(tmp_path):
-    atoms = Atoms("W", positions=[[0, 0, 0]], cell=[3, 3, 3], pbc=True)
-    calc = EMT()
-    with pytest.warns(DeprecationWarning, match="Nreplica"):
-        neb = PeierlsBarrier(atoms, atoms.copy(), calc=calc, Nreplica=5, working_dir=tmp_path)
-
-    assert neb.calculator is calc
-    assert neb.n_images == 5 and neb.Nreplica == 5
-    assert BCCScrewDislocPeierlsBarrier is PeierlsBarrier
+    tungsten = ScrewDislocation("W", 3.16, np.eye(6) * 100, calculator=None, working_dir=tmp_path)
+    assert tungsten.material is not None and tungsten.geometry is BCC.screw
+    assert np.allclose(tungsten.peierls_offset(), [3.16 * np.sqrt(6) / 3, 0, 0])
 
 
 def test_traction_separation_adsorbate_is_configurable(tmp_path):
@@ -174,8 +160,8 @@ def test_traction_separation_adsorbate_is_configurable(tmp_path):
     decorated = workflow.add_hydrogen_sites(slab, 2, sites[:1], sites[1:])
 
     assert decorated.get_chemical_symbols().count("O") == 2
-    assert TractionSeparationWorkflow.count_surface_H(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
-    assert TractionSeparationWorkflow.count_surface_H(decorated, z_tol=1.6) == (0, 0)
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
+    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6) == (0, 0)
 
 
 def test_save_properties_reports_per_atom_values_and_generic_defects(tmp_path):

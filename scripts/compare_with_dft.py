@@ -34,12 +34,12 @@ import numpy as np
 
 from atomdefectkit import plotting
 from atomdefectkit.data import reference_file
-from atomdefectkit.results import PeierlsBarrierResult, load_basic_properties, miller_key
-from atomdefectkit.stacking_fault import StackingFaultCurve
+from atomdefectkit.neb import DISLOCATIONS_PER_DIPOLE
+from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve, load_basic_properties, miller_key, read_csv
 from atomdefectkit.units import EV_TO_MEV
 
 #: The packaged Peierls barriers are VASP NEB energies of a dipole cell (two dislocations).
-REFERENCE_DISLOCATIONS_PER_CELL = 2
+REFERENCE_DISLOCATIONS_PER_CELL = DISLOCATIONS_PER_DIPOLE
 
 
 # ----------------------------------------------------------------------
@@ -77,8 +77,9 @@ def find_reference(material: str | None, reference_dir: Path | None, kind: str, 
 
 
 def read_traction(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    data = np.genfromtxt(path, delimiter=",", names=True)
-    return np.atleast_1d(data["separation"]), np.atleast_1d(data["traction"])
+    """Read a ``separation,traction`` CSV (Angstrom, GPa)."""
+    data = read_csv(path)
+    return data["separation"], data["traction"]
 
 
 def read_barrier(path: Path, label=None) -> PeierlsBarrierResult:
@@ -154,9 +155,9 @@ def compare(
     infos = [run_info(path) for path in results_dirs]
     material = material or next((info["material"] for info in infos if info.get("material")), None)
     if labels is None:
-        labels = [info.get("label") or path.name for info, path in zip(infos, results_dirs)]
+        labels = [info.get("label") or path.name for info, path in zip(infos, results_dirs, strict=False)]
     if len(set(labels)) != len(labels):
-        labels = [f"{label} ({path.name})" for label, path in zip(labels, results_dirs)]
+        labels = [f"{label} ({path.name})" for label, path in zip(labels, results_dirs, strict=False)]
     reference_dir = Path(reference_dir) if reference_dir else None
     if material is None and reference_dir is None:
         raise ValueError("Give --material or --reference-dir; no results.json names the material.")
@@ -170,7 +171,7 @@ def compare(
     reference_path = find_reference(material, reference_dir, "basic_properties")
     datasets = {
         label: load_basic_properties(path / "basic_properties.json")
-        for label, path in zip(labels, results_dirs)
+        for label, path in zip(labels, results_dirs, strict=False)
         if (path / "basic_properties.json").is_file()
     }
     if datasets:
@@ -193,7 +194,7 @@ def compare(
         plane = name.removeprefix("stacking_fault_").removesuffix(".csv")
         curves = {
             label: StackingFaultCurve.from_csv(path / name, label=label)
-            for label, path in zip(labels, results_dirs)
+            for label, path in zip(labels, results_dirs, strict=False)
             if (path / name).is_file()
         }
         reference_path = find_reference(material, reference_dir, "stacking_fault", plane)
@@ -220,7 +221,7 @@ def compare(
         hkl = name.removeprefix("traction_separation_").removesuffix(".csv")
         curves = {
             label: read_traction(path / name)
-            for label, path in zip(labels, results_dirs)
+            for label, path in zip(labels, results_dirs, strict=False)
             if (path / name).is_file()
         }
         reference_path = find_reference(material, reference_dir, "traction_separation", hkl)
@@ -245,7 +246,7 @@ def compare(
     if curve_files("peierls_barrier.csv"):
         barriers = {
             label: PeierlsBarrierResult.from_csv(path / "peierls_barrier.csv", label=label)
-            for label, path in zip(labels, results_dirs)
+            for label, path in zip(labels, results_dirs, strict=False)
             if (path / "peierls_barrier.csv").is_file()
         }
         reference_path = find_reference(material, reference_dir, "peierls_barrier")

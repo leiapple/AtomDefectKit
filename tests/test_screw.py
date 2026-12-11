@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from atomdefectkit.screw import BCCScrewDislocation
+from atomdefectkit.screw import ScrewDislocation
 
 
 def test_negative_c44_is_clamped_with_warning(tmp_path):
@@ -9,10 +9,10 @@ def test_negative_c44_is_clamped_with_warning(tmp_path):
     cij[3, 3] = -5.0
 
     with pytest.warns(RuntimeWarning, match="Calculated C_44=.*negative"):
-        workflow = BCCScrewDislocation(
-            element="V",
+        workflow = ScrewDislocation(
+            material="V",
             lattice_constant=3.0,
-            elastic_constant=cij,
+            elastic_constants=cij,
             calculator=None,
             working_dir=tmp_path,
         )
@@ -27,10 +27,10 @@ def test_unstable_cubic_elastic_constants_raise_clear_error(tmp_path):
     cij[0, 1] = 120.0
     cij[3, 3] = 10.0
 
-    workflow = BCCScrewDislocation(
-        element="V",
+    workflow = ScrewDislocation(
+        material="V",
         lattice_constant=3.0,
-        elastic_constant=cij,
+        elastic_constants=cij,
         calculator=None,
         working_dir=tmp_path,
     )

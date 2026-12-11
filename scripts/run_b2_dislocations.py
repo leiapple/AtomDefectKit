@@ -21,9 +21,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-from atomdefectkit.bulk import elastic_constants, relax_lattice_constant  # noqa: E402
-from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell  # noqa: E402
-from atomdefectkit.materials import get_material  # noqa: E402
+from atomdefectkit.bulk import elastic_constants, relax_lattice_constant
+from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
+from atomdefectkit.materials import get_material
 
 RADII = (5.0, 8.0, 10.0, 15.0, 20.0, 25.0, 30.0)
 
@@ -79,14 +79,14 @@ def main():
         workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.out / label)
         cell = la_rosa_2025_cell(material.id, name, prototype=not args.paper_cell)
         atoms = workflow.build(**cell, partial_separation=separation)
-        relaxed = workflow.relax(fmax=args.fmax, steps=args.steps)
+        relaxed = workflow.relax(fmax=args.fmax, max_steps=args.steps)
         relaxed.write(workflow.path("relaxed.extxyz"))
         workflow.plot_differential_displacement_map()
         row = {"run": label, "n_atoms": len(atoms), "energy_eV": relaxed.get_potential_energy()}
         row["pre_log_eV_per_A"] = workflow.pre_log_factor()
         if per_atom:
             profile = workflow.energy_profile(RADII)
-            for radius, energy in zip(profile["radius"], profile["excess_energy_per_length"]):
+            for radius, energy in zip(profile["radius"], profile["excess_energy_per_length"], strict=False):
                 row[f"E_atm_R{radius:g}_eV_per_A"] = float(energy)
         rows.append(row)
         print(row)

@@ -10,6 +10,8 @@ with the same calculator.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from atomdefectkit import bulk, phonons, plotting, point_defects, surfaces
@@ -17,30 +19,16 @@ from atomdefectkit.materials import BCC
 from atomdefectkit.model_loader import load_model
 from atomdefectkit.results import (
     FORMATION_ENERGY_SUFFIX,
-    formation_energy_key,
-    miller_key,
+    ElasticResult,
+    PointDefectResult,
+    SurfaceEnergyResult,
     write_json,
 )
 from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
-from atomdefectkit.utils.optimizers import relax_two_stage
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
-#: Default surfaces for ``save_properties``; the BCC prototype's surfaces.
-DEFAULT_SURFACES = list(BCC.surfaces)
-
-#: Point-defect keys and plot labels written by the BCC benchmark.
-POINT_DEFECT_KEYS = list(plotting.POINT_DEFECT_LABELS.items())
-
-point_defect_label = plotting.point_defect_label
-
-__all__ = [
-    "DEFAULT_SURFACES",
-    "FORMATION_ENERGY_SUFFIX",
-    "POINT_DEFECT_KEYS",
-    "BasicProperties",
-    "formation_energy_key",
-    "point_defect_label",
-]
+__all__ = ["BasicProperties"]
 
 
 class BasicProperties(CalculatorWorkflow):
@@ -77,19 +65,16 @@ class BasicProperties(CalculatorWorkflow):
             calculator if calculator is not None else load_model(model_name, model_parameters, device=device)
         )
 
-    def get_calculator(self):
-        """Return the ASE calculator attached to this workflow."""
-        return self.calculator
-
     # ------------------------------------------------------------------
     # Workflows that share this calculator
     # ------------------------------------------------------------------
 
+    @renamed_kwargs(formula="material", info="label")
     def create_stacking_fault_workflow(
         self,
         atoms,
-        formula: str | None = None,
-        info: str = "Calculated",
+        material: str | None = None,
+        label: str = plotting.DEFAULT_LABEL,
         optimizer: str = "FIRE",
         working_dir: str | None = None,
         **kwargs,
@@ -98,8 +83,8 @@ class BasicProperties(CalculatorWorkflow):
 
         Args:
             atoms: Reference structure used to build the faulted slab.
-            formula: Optional chemical formula label used in output filenames.
-            info: Label stored on the returned curves.
+            material: Material name used in output filenames.
+            label: Label stored on the returned curves.
             optimizer: Geometry optimizer label.
             working_dir: Output directory; defaults to ``self.working_dir``.
             **kwargs: Passed to the workflow.
@@ -109,8 +94,8 @@ class BasicProperties(CalculatorWorkflow):
         return StackingFaultWorkflow(
             atoms=atoms,
             calculator=self.calculator,
-            formula=formula,
-            info=info,
+            material=material,
+            label=label,
             optimizer=optimizer,
             working_dir=working_dir or self.working_dir,
             **kwargs,
@@ -147,22 +132,23 @@ class BasicProperties(CalculatorWorkflow):
             **kwargs,
         )
 
-    def create_screw_dislocation_workflow(self, element, lattice_constant, elastic_constant, working_dir=None):
+    @renamed_kwargs(element="material", elastic_constant="elastic_constants")
+    def create_screw_dislocation_workflow(self, material, lattice_constant, elastic_constants, working_dir=None):
         """Create a :class:`~atomdefectkit.screw.ScrewDislocation` with this calculator.
 
         Args:
-            element: :class:`~atomdefectkit.materials.Material`, registered
+            material: :class:`~atomdefectkit.materials.Material`, registered
                 material id, or element symbol (treated as BCC if unregistered).
             lattice_constant: Relaxed lattice constant in Angstrom.
-            elastic_constant: 6x6 elastic constants in GPa.
+            elastic_constants: 6x6 elastic constants in GPa.
             working_dir: Output directory; defaults to ``self.working_dir``.
         """
         from atomdefectkit.screw import ScrewDislocation
 
         return ScrewDislocation(
-            element,
+            material,
             lattice_constant=lattice_constant,
-            elastic_constant=elastic_constant,
+            elastic_constants=elastic_constants,
             calculator=self.calculator,
             working_dir=working_dir or self.working_dir,
         )
@@ -171,22 +157,21 @@ class BasicProperties(CalculatorWorkflow):
     # Bulk
     # ------------------------------------------------------------------
 
-    birch_murnaghan_eos = staticmethod(bulk.birch_murnaghan_energy)
-
-    @staticmethod
-    def fit_birch_murnaghan(volumes, energies):
-        """Fit the Birch-Murnaghan EOS; see :func:`atomdefectkit.bulk.fit_birch_murnaghan`."""
-        return bulk.fit_birch_murnaghan(volumes, energies)
-
-    def calculate_equilibrium_a0_birch_murnaghan(self, atoms, vol_range=None):
+    @renamed_kwargs(vol_range="scales")
+    def calculate_equilibrium_a0_birch_murnaghan(self, atoms, scales=None):
         """Scan the cell size and fit the Birch-Murnaghan EOS.
+
+        Args:
+            atoms: Reference cell; not modified.
+            scales: Linear scale factors applied to the cell vectors. Defaults to
+                :data:`atomdefectkit.bulk.DEFAULT_EOS_SCALES`.
 
         Returns:
             tuple[np.ndarray, np.ndarray, float]: Volumes, energies and the
             equilibrium lattice constant. Use :func:`atomdefectkit.bulk.equation_of_state`
             for the full :class:`~atomdefectkit.results.EOSResult`.
         """
-        eos = bulk.equation_of_state(atoms, self.calculator, scales=vol_range)
+        eos = bulk.equation_of_state(atoms, self.calculator, scales=scales)
         return eos.volumes, eos.energies, eos.lattice_constant
 
     def calculate_equilibrium_a0_relax(self, atoms, fmax=0.01):
@@ -201,33 +186,31 @@ class BasicProperties(CalculatorWorkflow):
     # Surfaces and point defects
     # ------------------------------------------------------------------
 
-    def relax_fire_bfgs(self, structure, fmax_fire=0.01, fmax_bfgs=0.001, logfile="default"):
-        """Relax atomic positions with FIRE, then BFGS; logs go to ``<logfile>_*_relax.log``."""
-        return relax_two_stage(
-            structure, self.calculator, fmax_fire=fmax_fire, fmax_bfgs=fmax_bfgs, logfile_prefix=self.path(logfile)
-        )
-
-    def calculate_surface_energy(self, structure, miller_indices, vacuum=10.0, n_layers=5):
-        """Calculate a relaxed surface energy in J/m^2."""
+    @renamed_kwargs(miller_indices="miller")
+    def calculate_surface_energy(
+        self, structure, miller, vacuum=surfaces.DEFAULT_VACUUM, n_layers=surfaces.DEFAULT_N_LAYERS
+    ):
+        """Calculate a relaxed surface energy in J/m^2; see :func:`atomdefectkit.surfaces.surface_energy`."""
         return surfaces.surface_energy(
-            structure, self.calculator, miller_indices, vacuum=vacuum, n_layers=n_layers,
-            logfile_prefix=self.path("default"),
+            structure, self.calculator, miller, vacuum=vacuum, n_layers=n_layers,
+            logfile_prefix=self.path("surface"),
         )
 
     def calculate_vacancy_formation_energy(self, structure, supercell=(4, 4, 4), site_index=0):
         """Calculate the relaxed mono-vacancy formation energy in eV."""
         return point_defects.vacancy_formation_energy(
             structure, self.calculator, supercell=supercell, site_index=site_index,
-            logfile_prefix=self.path("default"),
+            logfile_prefix=self.path("vacancy"),
         )
 
+    @renamed_kwargs(inter_atom="species", interstitial_position="position", relax_flag="relax")
     def calculate_interstitial_formation_energy(
         self,
         structure,
-        inter_atom,
-        interstitial_position,
+        species,
+        position,
         dumbbell=False,
-        relax_flag=True,
+        relax=True,
         supercell=(4, 4, 4),
         host_index=1,
     ):
@@ -238,37 +221,57 @@ class BasicProperties(CalculatorWorkflow):
         return point_defects.interstitial_formation_energy(
             structure,
             self.calculator,
-            inter_atom,
-            interstitial_position,
+            species,
+            position,
             dumbbell=dumbbell,
-            relax=relax_flag,
+            relax=relax,
             supercell=supercell,
             host_index=host_index,
-            logfile_prefix=self.path("default"),
+            logfile_prefix=self.path("interstitial"),
         )
 
     # ------------------------------------------------------------------
     # Phonons
     # ------------------------------------------------------------------
 
+    @renamed_kwargs(formula="material")
     def calculate_phonon_dispersion(
         self,
         structure,
         special_points=None,
         labels_path=None,
-        formula: str | None = None,
-        info: dict | None = None,
+        material: str | None = None,
+        title: str | None = None,
         supercell_matrix=None,
         primitive_matrix="auto",
+        info: dict | None = None,
     ) -> str:
         """Calculate the phonon band structure and save its figure.
 
         Use :func:`atomdefectkit.phonons.phonon_band_structure` to get the band
         data without a figure.
 
+        Args:
+            structure: Primitive or conventional cell to compute phonons for.
+            special_points: High-symmetry points; inferred by phonopy if None.
+            labels_path: Labels of the band path segments.
+            material: Name used in the figure file name. Defaults to the
+                chemical formula of ``structure``.
+            title: Figure title.
+            supercell_matrix: Phonopy supercell matrix.
+            primitive_matrix: Phonopy primitive matrix.
+            info: Deprecated; pass ``title`` instead.
+
         Returns:
-            str: Path to ``<formula>_phonon_dispersion.png`` in ``working_dir``.
+            str: Path to ``<material>_phonon_dispersion.png`` in ``working_dir``.
         """
+        if info is not None:
+            warnings.warn(
+                "calculate_phonon_dispersion(info=...) is deprecated; pass title=...",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            title = title or info.get("title") or info.get("label")
         result = phonons.phonon_band_structure(
             structure,
             self.calculator,
@@ -277,26 +280,26 @@ class BasicProperties(CalculatorWorkflow):
             supercell_matrix=supercell_matrix,
             primitive_matrix=primitive_matrix,
         )
-        info = info or {}
-        formula = formula or structure.get_chemical_formula()
+        material = material or structure.get_chemical_formula()
         return plotting.plot_phonon_dispersion(
             result,
-            self.path(f"{formula}_phonon_dispersion.png"),
-            title=info.get("title") or info.get("label"),
+            self.path(f"{material}_phonon_dispersion.png"),
+            title=title,
         )
 
     # ------------------------------------------------------------------
     # Output
     # ------------------------------------------------------------------
 
+    @renamed_kwargs(Cij="elastic_constants", miller_indices_list="millers")
     def save_properties(
         self,
         volumes,
         energies,
-        Cij,
+        elastic_constants,
         surface_energy,
         point_defects=None,
-        miller_indices_list=None,
+        millers=None,
         save_name="basic_properties.json",
         atoms_per_cell=2,
         volume_scale=None,
@@ -305,33 +308,29 @@ class BasicProperties(CalculatorWorkflow):
     ) -> str:
         """Write basic-property results in the ``basic_properties.json`` schema.
 
-        Parameters
-        ----------
-        volumes, energies : array-like
-            Equation-of-state volumes (Angstrom^3) and energies (eV) of the cell.
-        Cij : array-like
-            6x6 elastic constants in GPa.
-        surface_energy : array-like
-            Surface energies ordered by ``miller_indices_list``.
-        point_defects : Mapping[str, float] | None
-            Point-defect formation energies in eV keyed by defect name, e.g.
-            ``{"vacancy": 2.5, "inter_111": 3.1}``.
-        miller_indices_list : list[tuple[int, int, int]] | None
-            Miller indices associated with ``surface_energy``.
-        save_name : str
-            Output JSON filename saved inside ``self.working_dir``.
-        atoms_per_cell : int
-            Atoms in the EOS cell. Volumes and energies are saved per atom.
-            The default of 2 matches the conventional BCC cell.
-        volume_scale, energy_scale : float | None
-            Explicit divisors that override ``atoms_per_cell``.
-        **formation_energies
-            Formation energies passed as ``<name>_formation_energy=value``.
+        The schema is the one built by :func:`atomdefectkit.results.basic_properties_dict`.
 
-        Returns
-        -------
-        str
-            Path to the saved JSON file.
+        Args:
+            volumes: Equation-of-state volumes of the cell in Angstrom^3.
+            energies: Equation-of-state energies of the cell in eV.
+            elastic_constants: 6x6 elastic constants in GPa.
+            surface_energy: Surface energies in J/m^2, ordered like ``millers``.
+            point_defects: Formation energies in eV keyed by defect name, e.g.
+                ``{"vacancy": 2.5, "inter_111": 3.1}``.
+            millers: Miller indices of ``surface_energy``. Defaults to the BCC surfaces.
+            save_name: Output JSON filename inside ``self.working_dir``.
+            atoms_per_cell: Atoms in the EOS cell; volumes and energies are saved
+                per atom. The default of 2 is the conventional BCC cell.
+            volume_scale: Divisor for ``volumes`` that overrides ``atoms_per_cell``.
+            energy_scale: Divisor for ``energies`` that overrides ``atoms_per_cell``.
+            **formation_energies: Formation energies passed as ``<name>_formation_energy=value``.
+
+        Returns:
+            str: Path to the saved JSON file.
+
+        Raises:
+            TypeError: If ``point_defects`` is not a mapping or a keyword does
+                not end in ``_formation_energy``.
         """
         if point_defects is not None and not hasattr(point_defects, "items"):
             raise TypeError(
@@ -341,27 +340,18 @@ class BasicProperties(CalculatorWorkflow):
         unexpected = [key for key in formation_energies if not key.endswith(FORMATION_ENERGY_SUFFIX)]
         if unexpected:
             raise TypeError(f"save_properties() got unexpected keyword argument(s): {', '.join(unexpected)}")
-        if miller_indices_list is None:
-            miller_indices_list = DEFAULT_SURFACES
+        millers = BCC.surfaces if millers is None else millers
         volume_scale = atoms_per_cell if volume_scale is None else volume_scale
         energy_scale = atoms_per_cell if energy_scale is None else energy_scale
 
-        defects = {formation_energy_key(name): value for name, value in (point_defects or {}).items()}
-        defects.update(formation_energies)
-        ordered = sorted(defects, key=lambda key: key != formation_energy_key("vacancy"))
-
-        Cij = np.asarray(Cij, dtype=float)
+        defects = PointDefectResult({**(point_defects or {}), **formation_energies})
+        surfaces_ = SurfaceEnergyResult({tuple(miller): surface_energy[i] for i, miller in enumerate(millers)})
         data = {
             "volumes": (np.asarray(volumes) / volume_scale).tolist(),
             "energies": (np.asarray(energies) / energy_scale).tolist(),
-            "C11": float(Cij[0, 0]),
-            "C12": float(Cij[0, 1]),
-            "C44": float(Cij[3, 3]),
-            "Cij": Cij.tolist(),
-            "surface_energies": {
-                miller_key(miller): float(surface_energy[i]) for i, miller in enumerate(miller_indices_list)
-            },
-            **{key: float(defects[key]) for key in ordered},
+            **ElasticResult(np.asarray(elastic_constants, dtype=float)).to_dict(),
+            **surfaces_.to_dict(),
+            **defects.to_dict(),
         }
         return write_json(self.path(save_name), data)
 

@@ -7,8 +7,10 @@ import warnings
 import numpy as np
 
 from atomdefectkit.results import PhononResult
+from atomdefectkit.utils.deprecation import renamed_kwargs
 
 
+@renamed_kwargs(npoints="n_points")
 def phonon_band_structure(
     atoms,
     calculator,
@@ -17,7 +19,7 @@ def phonon_band_structure(
     supercell_matrix=None,
     primitive_matrix="auto",
     displacement=0.01,
-    npoints=51,
+    n_points=51,
 ) -> PhononResult:
     """Calculate the phonon band structure along a high-symmetry path.
 
@@ -31,7 +33,7 @@ def phonon_band_structure(
         supercell_matrix: Phonopy supercell matrix. Defaults to a 3x3x3 diagonal supercell.
         primitive_matrix: Primitive-cell setting passed to phonopy.
         displacement: Finite-displacement amplitude in Angstrom.
-        npoints: Points per path segment.
+        n_points: Points per path segment.
 
     Returns:
         PhononResult: Band distances and frequencies (THz) per segment.
@@ -110,7 +112,7 @@ def phonon_band_structure(
             segment.append(list(special_points[label]))
         path.append(segment)
 
-    qpoints, connections = get_band_qpoints_and_path_connections(path, npoints=npoints)
+    qpoints, connections = get_band_qpoints_and_path_connections(path, npoints=n_points)
     phonon.run_band_structure(qpoints, path_connections=connections, labels=labels)
     bands = phonon.get_band_structure_dict()
     return PhononResult(

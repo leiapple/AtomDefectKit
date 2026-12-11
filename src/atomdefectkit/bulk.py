@@ -10,8 +10,12 @@ from scipy.optimize import least_squares
 from atomdefectkit.results import ElasticResult, EOSResult
 from atomdefectkit.utils.optimizers import relax
 
-#: Default linear scale factors for the EOS scan.
-DEFAULT_EOS_SCALES = np.linspace(0.99, 1.01, 30)
+#: ``(start, stop, count)`` of the linear cell scale factors for the EOS scan.
+#: A narrow +-1% window keeps the Birch-Murnaghan fit close to the minimum.
+DEFAULT_EOS_SCALE_RANGE = (0.99, 1.01, 30)
+
+#: Linear cell scale factors for the EOS scan.
+DEFAULT_EOS_SCALES = np.linspace(*DEFAULT_EOS_SCALE_RANGE)
 
 
 def birch_murnaghan_energy(params, volume):
