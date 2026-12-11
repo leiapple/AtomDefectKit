@@ -8,7 +8,7 @@ Python versions
 ---------------
 
 The core package is tested on Python 3.11, 3.12 and 3.13. Use 3.11 when in
-doubt: the ``pace`` and ``eqv3`` backends support only 3.11.
+doubt: the ``pace`` backend supports only 3.11.
 
 .. code-block:: bash
 
@@ -23,7 +23,7 @@ versions of NumPy, PyTorch, TensorFlow, JAX or CUDA helper packages. The
 extras are therefore mutually exclusive: install one backend per
 environment. The extras are
 
-``7net``, ``chgnet``, ``eqv3``, ``fairchem``, ``grace``, ``mace``,
+``7net``, ``chgnet``, ``fairchem``, ``grace``, ``mace``,
 ``mattersim``, ``nequip``, ``nequix``, ``pace``, ``upet``.
 
 :doc:`models` lists each backend's parameters.
@@ -86,42 +86,6 @@ Backend notes
 ``grace``
    Foundation models are downloaded on first use; see :doc:`b2-grace` for
    choosing and caching them.
-
-``eqv3``
-   The ``eqv3`` extra is aligned with the upstream Equiformer v3 environment
-   described by Atomic Architects and should currently be treated as Python 3.11
-   only, with
-   ``torch==2.7.1``, ``torchvision==0.22.1``, ``torchaudio==2.7.1``,
-   ``ase==3.25.0``, ``e3nn==0.5.6``, ``lmdb==1.7.3``, ``numba==0.61.2``,
-   ``numpy==2.2.6``, ``orjson==3.11.1``, ``pandas==2.3.1``,
-   ``pymatgen==2025.6.14``, ``pyyaml==6.0.2``, ``scipy==1.16.1``,
-   ``submitit==1.5.3``, ``tensorboard==2.20.0``, ``timm==0.4.12``,
-   ``torch-geometric``, ``tqdm==4.67.1``, ``wandb==0.21.0``, and the
-   ``fairchem-core`` package from the Atomic Architects ``equiformer_v3``
-   repository. This extra is packaged in this project for Linux only.
-
-   For the closest match to the upstream EqV3 environment, install the
-   supplemental pinned requirements after syncing the extra:
-
-   .. code-block:: bash
-
-      uv sync --extra eqv3
-      uv pip install -r requirements/eqv3.txt
-
-   The lower-level PyG companion wheels such as ``pyg_lib``,
-   ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, and
-   ``torch-spline-conv`` should still be installed with the upstream wheel-index
-   commands when required by your platform. If you are installing on a CUDA
-   system, prefer the exact PyTorch and PyG wheel commands recommended by the
-   upstream EqV3 environment guide so the binaries match your CUDA runtime:
-
-   .. code-block:: bash
-
-      uv pip install torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-      uv pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f https://data.pyg.org/whl/torch-2.7.0+cu128.html
-      uv pip install torch_geometric
-      uv pip install "atomdefectkit[eqv3] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-      uv pip install -r requirements/eqv3.txt
 
 HPC
 ---

@@ -58,10 +58,6 @@ MODEL_PRESETS = {
         "params": {"model_task": "omat", "model_size": "s", "model_version": "latest"},
         "label": "UPET-OMAT-S",
     },
-    "eqv3": {
-        "params": {"model_name": "eqV3-omat24-gradient", "local_cache": "pretrained_models", "seed": 42},
-        "label": "EqV3",
-    },
     "pace": {
         "params": {},
         "label": "ACE",
