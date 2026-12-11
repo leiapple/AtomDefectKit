@@ -82,6 +82,8 @@ def available_model_metadata() -> dict:
     return dict(MODEL_METADATA)
 
 
-def main() -> None:
-    """Command-line entry point; see ``scripts/run_benchmark.py`` for the benchmark driver."""
-    print("AtomDefectKit: see `python scripts/run_benchmark.py --help` for the benchmark driver.")
+def main(argv=None) -> None:
+    """Command-line entry point; see :func:`atomdefectkit.cli.main`."""
+    from atomdefectkit.cli import main as cli_main
+
+    cli_main(argv)

@@ -24,6 +24,42 @@ aliases and helpers are listed below with their replacements.
   compute the perfect supercell once, instead of once per surface or defect.
 - `PeierlsBarrier` default label is `"MLIP"` (was `"uMLFFs"`).
 
+### Behavior changes (Part B)
+
+- Every workflow wraps an ASE calculator in `ScalarEnergyCalculator` when it
+  is assigned, not only `BasicProperties`.
+- `run_benchmark` accepts a bare ASE calculator (`working_dir=` sets the
+  output directory) as well as a workflow. `BenchmarkContext` has
+  `calculator` and `working_dir` fields; `ctx.workflow` is the object passed
+  in, or `None`.
+- Progress messages go to the `atomdefectkit.progress` logger at INFO level
+  instead of `print`. `scripts/run_benchmark.py` configures logging with
+  timestamps.
+- `BasicProperties.calculate_elastic_constants` defaults to `verbose=False`,
+  like `bulk.elastic_constants`.
+- `TractionSeparationCurve` has `tractions()` (GPa), `sigma_max_gpa` and
+  `surface_energy_j_per_m2`, with the same definitions as
+  `TractionSeparationResult`. `traction()`, `peak_traction()` and
+  `work_of_separation()` are deprecated.
+- Packaged Peierls barriers are `peierls_barrier.csv` in meV per dislocation
+  (converted from the VASP NEB `.dat` files, which are removed).
+  `compare_with_dft.py` no longer reads `.dat` files.
+- `PhononResult` JSON uses the key `band_path` (old files with `labels_path`
+  still load).
+- The atomman `get_cmap` shim is active only while a DD map is drawn.
+- Coverage scans place adsorbates at random sites: `run_adsorbate_separation(
+  coverages, separations, seeds=(0, 1, 2))` runs each distinct site arrangement
+  and reports the mean and standard deviation of the tractions over them. The
+  tables gain an `n_runs` column, the `nH_*` headers become `n_*`, logs and
+  trajectories are tagged `<adsorbate><n>_seed<seed>`, the manifest lists the
+  seed, and the curve figure is `ts_curves_colorbar_effcov.png`.
+  `run_h_separation` keeps the old single arrangement.
+- Mechanically unstable cubic elastic constants, such as a negative C44, now
+  abort `ScrewDislocation` and `DislocationMonopole` at construction with a
+  message naming the violated criterion (`bulk.check_cubic_stability`). The
+  screw dipole used to set C44 to 0.001 GPa and continue. The benchmark
+  `screw` step reports the message as `skipped`.
+
 ### Renamed (old names deprecated)
 
 | Where | Old | New |
@@ -54,6 +90,16 @@ aliases and helpers are listed below with their replacements.
 | `StackingFaultCurve` | `displacements` | `reaction_coordinate` |
 | `TractionSeparationCurve` | `separation`, `energy` | `separations`, `energies` |
 | `PeierlsBarrierResult` | `energy_mev` | `energies_mev` |
+| `TractionSeparationWorkflow`, `create_traction_separation_workflow`, `utils.slabs.build_surface_slab` | `surface_index`, `miller_indices` | `miller` |
+| `phonon_band_structure`, `calculate_phonon_dispersion`, `PhononResult` | `labels_path` | `band_path` |
+| `run_benchmark` | `workflow` | `calculator` |
+| `steps.step_options` | function | `merged_step_options` |
+| `dislocation.la_rosa_2025_cell` | `prototype` | `quick` |
+| `dislocation.PROTOTYPE_RADIUS`, `PROTOTYPE_BOUNDARY_WIDTH` | constants | `QUICK_RADIUS`, `QUICK_BOUNDARY_WIDTH` |
+| `results.miller_key`, `data.miller_label` | functions | `miller_json_key`, `miller_file_label` |
+| `TractionSeparationWorkflow.run_h_separation`, `plot_h_separation`, `add_hydrogen_sites`, `generate_tetra_sites` | methods | `run_adsorbate_separation`, `plot_adsorbate_separation`, `add_adsorbates`, `generate_adsorption_sites` |
+| `materials.BCC_SURFACE_H_SITES` | constant | `BCC_SURFACE_TETRAHEDRAL_SITES` |
+| `materials.bcc_material` | function | `resolve_material(element, a0, structure="bcc")` |
 | `run_pure_separation()` result | dict keys | `TractionSeparationResult` attributes (dict access still works, deprecated) |
 
 ### Removed
@@ -76,6 +122,12 @@ aliases and helpers are listed below with their replacements.
 
 ### Other
 
+- New: `plotting.plot_coverage_scan` (the coverage-scan figures, moved out of
+  the workflow), `plotting.atomman_cmap_compat`, `results.midpoint_tractions`,
+  `results.surface_energy_from_tractions`, `data.REFERENCE_COLUMNS`,
+  `relax_two_stage(optimizers=...)`.
+- `PhononPath.labels_path` is removed; pass `PhononPath.path` as `band_path`.
+
 - Result containers and CSV/JSON helpers live in `atomdefectkit.results`
   (`StackingFaultCurve`, `TractionSeparationCurve`, `TractionSeparationResult`,
   `write_csv`, `read_csv`, `to_jsonable`).
@@ -86,3 +138,27 @@ aliases and helpers are listed below with their replacements.
   `n_points`.
 - Ruff now also checks Google-style docstrings (`D`), naming (`N`), bugbear
   (`B`), pyupgrade (`UP`) and Ruff rules (`RUF`).
+
+### Scripts, tests and documentation (Part C)
+
+- The benchmark driver is part of the package: run `atomdefectkit --model
+  <name> --material <id>` (`atomdefectkit.cli`). `scripts/run_benchmark.py`
+  still works and calls the same code.
+- Script flags are consistent: `--material` (was `--element`, or positional
+  species in `run_b2_grace.py`), `--output-dir` (was `--working-dir` or
+  `--out`), `--initial-a0` (was `--a0`), `--n-images` (was `--neb-replicas`),
+  `--max-steps` (was `--steps` in `run_b2_dislocations.py`). The old flags are
+  accepted as aliases.
+- `scripts/slurm_run_model_test.sh` is now `scripts/slurm_run_benchmark.sh`.
+- `utils.eam.load_eam(path, stride=...)` builds a matscipy EAM calculator and
+  can thin large tables for fast tests.
+- `demo/` is replaced by three notebooks in `examples/notebooks/` that run in
+  seconds with the W EAM in `tests/data/`.
+- Tests are split per module; new tests for surfaces and point defects,
+  phonons, plotting, a small NEB, the notebooks and the import lines in the
+  documentation. The EAM tests carry the `eam` marker.
+- Documentation: a shorter README, one installation page, new pages for
+  units and conventions, output files and this changelog, the B2 GRACE guide
+  rendered as a page, model-parameter tables generated from the loaders, and
+  `CalculatorWorkflow`, `utils.paths`, `utils.eam` and the CLI in the API
+  reference.

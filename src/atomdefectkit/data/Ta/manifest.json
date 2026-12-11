@@ -55,16 +55,19 @@
       "description": "(110) traction-separation curve."
     },
     "peierls_barrier": {
-      "file": "peierls_barrier.dat",
-      "format": "whitespace",
+      "file": "peierls_barrier.csv",
+      "format": "csv",
+      "header": true,
       "columns": [
-        "image",
-        "path_distance",
-        "energy_eV",
-        "unknown",
-        "image_label"
+        "reaction_coordinate",
+        "energy_meV_per_dislocation"
       ],
-      "description": "1/2<111> screw-dislocation Peierls barrier from VASP NEB, energy per dipole cell (two dislocations)."
+      "units": {
+        "reaction_coordinate": "normalized NEB path distance",
+        "energy_meV_per_dislocation": "meV"
+      },
+      "description": "1/2<111> screw-dislocation Peierls barrier from VASP NEB, in meV per dislocation.",
+      "source": "Converted from the VASP NEB output (image, path distance, energy per dipole cell in eV): the path distance divided by its maximum, the energy times 1000 / 2 for the two dislocations of the dipole cell."
     }
   }
 }

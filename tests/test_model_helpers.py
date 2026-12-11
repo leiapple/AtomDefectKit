@@ -1,4 +1,4 @@
-import re
+import logging
 
 from atomdefectkit.model_errors import format_model_error, format_unknown_model_error
 from atomdefectkit.models.grace import GRACE_MODEL_CHOICES, resolve_grace_model_name
@@ -46,12 +46,13 @@ def test_register_model_stores_lowercase_name_and_metadata():
         MODEL_METADATA.pop("temp-model", None)
 
 
-def test_progress_prints_timestamped_message(capsys):
-    progress("hello world")
+def test_progress_logs_at_info_level(caplog):
+    with caplog.at_level(logging.INFO, logger="atomdefectkit.progress"):
+        progress("hello world")
 
-    output = capsys.readouterr().out.strip()
-    assert output.endswith("hello world")
-    assert re.match(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] hello world$", output)
+    assert [(r.name, r.levelno, r.getMessage()) for r in caplog.records] == [
+        ("atomdefectkit.progress", logging.INFO, "hello world")
+    ]
 
 
 def test_resolve_grace_model_name_supports_explicit_foundation_name():

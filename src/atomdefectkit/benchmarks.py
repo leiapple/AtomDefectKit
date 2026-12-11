@@ -40,22 +40,26 @@ import logging
 from collections.abc import Iterable, Mapping
 
 import numpy as np
+from ase.calculators.calculator import Calculator
 
 from atomdefectkit import bulk, phonons, plotting, point_defects, stacking_fault, surfaces
-from atomdefectkit.basic_properties import BasicProperties
-from atomdefectkit.data import miller_label
+from atomdefectkit.data import miller_file_label
 from atomdefectkit.materials import Material, resolve_material
 from atomdefectkit.neb import DEFAULT_N_IMAGES, PeierlsBarrier
 from atomdefectkit.results import basic_properties_dict, to_jsonable, write_json
+from atomdefectkit.screw import ScrewDislocation
 from atomdefectkit.steps import (
     BenchmarkContext,
     available_steps,
     get_step,
+    merged_step_options,
     register_step,
     resolve_steps,
 )
-from atomdefectkit.steps import step_options as merge_step_options
-from atomdefectkit.utils.paths import safe_label
+from atomdefectkit.traction_separation import TractionSeparationWorkflow
+from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
+from atomdefectkit.utils.deprecation import renamed_kwargs
+from atomdefectkit.utils.paths import ensure_working_dir, safe_label
 from atomdefectkit.utils.progress import progress
 
 logger = logging.getLogger(__name__)
@@ -153,7 +157,7 @@ def phonon_step(ctx: BenchmarkContext) -> dict:
         ctx.results["basic"]["atoms"],
         ctx.calculator,
         special_points=path.special_points,
-        labels_path=path.labels_path,
+        band_path=path.path,
         supercell_matrix=path.supercell_matrix,
         displacement=ctx.options["displacement"],
         n_points=ctx.options["n_points"],
@@ -199,8 +203,9 @@ def stacking_fault_step(ctx: BenchmarkContext) -> dict:
     options = ctx.options
     n_points = options["n_points"] or {}
     a0 = ctx.results["basic"]["a0"]
-    workflow = ctx.workflow.create_stacking_fault_workflow(
+    workflow = stacking_fault.StackingFaultWorkflow(
         atoms=ctx.results["basic"]["atoms"].copy(),
+        calculator=ctx.calculator,
         material=ctx.material.id,
         label=ctx.label,
         optimizer=options["optimizer"],
@@ -257,11 +262,12 @@ def traction_separation_step(ctx: BenchmarkContext) -> dict:
     options = ctx.options
     output = {}
     for surface in surfaces_:
-        hkl = miller_label(surface)
+        hkl = miller_file_label(surface)
         progress(f"Running traction separation for ({hkl})")
-        workflow = ctx.workflow.create_traction_separation_workflow(
+        workflow = TractionSeparationWorkflow(
             atoms=ctx.results["basic"]["atoms"],
-            surface_index=surface,
+            calculator=ctx.calculator,
+            miller=surface,
             repeat=tuple(options["repeat"]),
             working_dir=ctx.path("traction_separation", hkl),
             optimizer=options["optimizer"],
@@ -300,10 +306,12 @@ def screw_step(ctx: BenchmarkContext) -> dict:
     optimizer = options["optimizer"]
 
     progress("Creating screw-dislocation workflow")
-    screw = ctx.workflow.create_screw_dislocation_workflow(
-        material, lattice_constant=a0, elastic_constants=cij, working_dir=ctx.working_dir
-    )
     try:
+        # Raises for mechanically unstable elastic constants, e.g. a negative C44.
+        screw = ScrewDislocation(
+            material, lattice_constant=a0, elastic_constants=cij, calculator=ctx.calculator,
+            working_dir=ctx.working_dir,
+        )
         endpoints = []
         # The final core sits one Peierls valley along x.
         for name, center in [("initial", np.zeros(3)), ("final", screw.peierls_offset())]:
@@ -368,20 +376,23 @@ def screw_step(ctx: BenchmarkContext) -> dict:
 # ----------------------------------------------------------------------
 
 
+@renamed_kwargs(workflow="calculator")
 def run_benchmark(
-    workflow: BasicProperties,
+    calculator,
     material: Material | str,
     initial_a0: float | None = None,
     label: str = plotting.DEFAULT_LABEL,
     steps: Iterable[str] | None = None,
     step_options: Mapping[str, Mapping] | None = None,
     plot: bool = True,
+    working_dir: str | None = None,
 ) -> dict:
     """Run benchmark steps for one material and write their outputs.
 
     Args:
-        workflow: ``BasicProperties`` workflow holding the calculator; outputs go
-            to ``workflow.working_dir``.
+        calculator: ASE calculator, or a workflow such as
+            :class:`~atomdefectkit.basic_properties.BasicProperties` that holds
+            one in ``.calculator``; outputs then default to its ``working_dir``.
         material: :class:`~atomdefectkit.materials.Material` or a registered
             material id. An unregistered element symbol is treated as BCC.
         initial_a0: Initial lattice-parameter guess in Angstrom. Defaults to
@@ -393,6 +404,8 @@ def run_benchmark(
             ``{"stacking_fault": {"n_points": {"110": 50}}}``. See
             ``atomdefectkit.steps.get_step(name).options`` for the options and defaults.
         plot: Write model-only figures to ``figures/``.
+        working_dir: Output directory. Defaults to the workflow's
+            ``working_dir``, or the current directory for a bare calculator.
 
     Returns:
         dict: Each step's return value keyed by step name. ``results.json`` holds
@@ -404,13 +417,25 @@ def run_benchmark(
     material = resolve_material(material, initial_a0)
     order = resolve_steps(available_steps() if steps is None else list(steps))
     overrides = {name: dict(values) for name, values in (step_options or {}).items()}
-    options = merge_step_options(order, overrides)
+    options = merged_step_options(order, overrides)
 
     progress(
         f"Starting {label} benchmark for {material.id} ({material.structure}) "
         f"with initial a0={material.initial_a0} A; steps: {', '.join(order)}"
     )
-    ctx = BenchmarkContext(workflow=workflow, material=material, label=label, plot=plot)
+    workflow = None
+    if not isinstance(calculator, Calculator) and hasattr(calculator, "calculator"):
+        workflow, calculator = calculator, calculator.calculator
+        working_dir = working_dir or workflow.working_dir
+    working_dir = ensure_working_dir(working_dir or ".")
+    ctx = BenchmarkContext(
+        calculator=ensure_scalar_energy_calculator(calculator),
+        working_dir=working_dir,
+        material=material,
+        label=label,
+        plot=plot,
+        workflow=workflow,
+    )
     summary = {
         "material": material.id,
         "structure": material.structure,

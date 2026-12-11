@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from atomdefectkit.data import miller_label
+from atomdefectkit.data import miller_file_label
 from atomdefectkit.results import SurfaceEnergyResult
 from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
 from atomdefectkit.utils.optimizers import relax_two_stage
@@ -22,7 +22,7 @@ def _log(prefix, name):
 def bulk_energy_per_atom(atoms, calculator, logfile_prefix=None) -> float:
     """Relax the atomic positions of a copy of ``atoms`` and return its energy per atom in eV.
 
-    Pass it as ``bulk_energy_per_atom`` to :func:`surface_energy` to avoid
+    Pass it as ``bulk_energy`` to :func:`surface_energy` to avoid
     recomputing it for every surface.
     """
     bulk = relax_two_stage(atoms.copy(), calculator, logfile_prefix=logfile_prefix)
@@ -57,7 +57,7 @@ def surface_energy(
     if bulk_energy is None:
         bulk_energy = bulk_energy_per_atom(atoms, calculator, _log(logfile_prefix, "bulk"))
     slab = build_surface_slab(atoms, miller, layers=n_layers, repeat=(1, 1, 1), vacuum=vacuum, center_axis=None)
-    slab = relax_two_stage(slab, calculator, logfile_prefix=_log(logfile_prefix, miller_label(miller)))
+    slab = relax_two_stage(slab, calculator, logfile_prefix=_log(logfile_prefix, miller_file_label(miller)))
     cell = slab.get_cell()
     area = np.linalg.norm(np.cross(cell[0], cell[1]))
     energy = (slab.get_potential_energy() - bulk_energy * len(slab)) / (2 * area)

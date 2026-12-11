@@ -1,4 +1,9 @@
-"""Shared working-directory helpers."""
+"""Working-directory helpers and the base class of every calculator workflow.
+
+``working_path`` creates the parent directories of the path it returns, so
+output files can be written to it directly. ``ensure_working_dir`` creates a
+directory itself and is used once, when a workflow sets up ``working_dir``.
+"""
 
 from __future__ import annotations
 
@@ -75,7 +80,21 @@ class WorkingDirectoryMixin:
 class CalculatorWorkflow(WorkingDirectoryMixin):
     """Base class for workflows that hold an ASE calculator and an output directory.
 
-    Subclasses store the calculator on ``self.calculator``.
+    Subclasses store the calculator on ``self.calculator``. ASE calculators are
+    wrapped in :class:`~atomdefectkit.utils.calculators.ScalarEnergyCalculator`
+    on assignment, so every workflow gets scalar total energies, whether it is
+    built by :class:`~atomdefectkit.basic_properties.BasicProperties` or directly.
     """
 
-    calculator = None
+    _calculator = None
+
+    @property
+    def calculator(self):
+        """ASE calculator used by the workflow."""
+        return self._calculator
+
+    @calculator.setter
+    def calculator(self, calculator):
+        from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
+
+        self._calculator = ensure_scalar_energy_calculator(calculator)

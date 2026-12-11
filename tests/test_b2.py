@@ -10,7 +10,7 @@ from atomdefectkit.b2 import (
     B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
-from atomdefectkit.materials import SlipSystem
+from atomdefectkit.materials import B2, SlipSystem
 from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
 from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, EV_PER_A3_TO_GPA
 
@@ -200,3 +200,15 @@ def test_b2_peierls_barrier_divides_by_dislocation_count(tmp_path):
     assert np.allclose(profile.relative_total_energy_eV / 4, profile.relative_energy_per_dislocation_eV)
     assert (tmp_path / "screw_disloc" / "peierls_barrier.csv").is_file()
     assert (tmp_path / "screw_disloc" / "peierls_barrier.png").is_file()
+
+
+def test_b2_crystal_uses_the_b2_prototype():
+    crystal = B2Crystal(("Ni", "Al"), 2.88)
+    material = crystal.to_material()
+
+    assert material.prototype is B2
+    assert material.formula == "NiAl"
+    built = material.build()
+    assert built.get_chemical_symbols() == crystal.build().get_chemical_symbols()
+    assert np.array_equal(built.arrays["b2_sublattice"], [0, 1])
+    assert set(B2.stacking_faults) == {"{011}<100>", "{1-10}<111>"}

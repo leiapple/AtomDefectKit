@@ -6,28 +6,19 @@ material's crystal prototype, see :mod:`atomdefectkit.materials`.
 
 from __future__ import annotations
 
-import warnings
-
 import atomman as am
 import atomman.unitconvert as uc
-import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from ase.data import atomic_numbers
 from ase.geometry import find_mic, wrap_positions
 
+from atomdefectkit.bulk import check_cubic_stability
 from atomdefectkit.materials import Material, ScrewDislocationGeometry, resolve_material
+from atomdefectkit.plotting import atomman_cmap_compat
 from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
-
-if not hasattr(matplotlib.cm, "get_cmap"):
-    def _get_cmap_compat(name=None, lut=None):
-        """Restore the Matplotlib API used by older AtomMan releases."""
-        cmap = matplotlib.colormaps.get_cmap(name)
-        return cmap.resampled(lut) if lut is not None else cmap
-
-    matplotlib.cm.get_cmap = _get_cmap_compat
 
 
 def insert_light_element_at_dislocation_core(
@@ -176,14 +167,7 @@ class ScrewDislocation(CalculatorWorkflow):
         self.element = self.material.formula
         self.a0 = lattice_constant
         self.cij = np.array(elastic_constants, dtype=float, copy=True)
-        if self.cij[3, 3] < 0.0:
-            warnings.warn(
-                f"Calculated C_44={self.cij[3, 3]:.6g} GPa is negative; "
-                "setting C_44 to 0.001 GPa for screw-dislocation setup.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-            self.cij[3, 3] = 0.001
+        self.validate_cubic_elastic_constants()
         self.calculator = calculator
         self.structure = None
         self.relaxed_structure = None
@@ -192,17 +176,8 @@ class ScrewDislocation(CalculatorWorkflow):
         self.init_working_dir(working_dir, "screw_disloc")
 
     def validate_cubic_elastic_constants(self):
-        """Validate cubic elastic constants before screw-dislocation setup."""
-        c11 = float(self.cij[0, 0])
-        c12 = float(self.cij[0, 1])
-        c44 = float(self.cij[3, 3])
-
-        if (c11 - c12) <= 0.0 or (c11 + 2.0 * c12) <= 0.0 or c44 <= 0.0:
-            raise ValueError(
-                f"Elastic constants are mechanically unstable for cubic {self.material.structure.upper()} "
-                f"(C11={c11:.6g}, C12={c12:.6g}, C44={c44:.6g} GPa); "
-                "skipping screw-dislocation workflow."
-            )
+        """Raise if the elastic constants are unstable; see :func:`atomdefectkit.bulk.check_cubic_stability`."""
+        check_cubic_stability(self.cij, self.material.structure)
 
     def create_dislocation_object(self):
         """Build the atomman screw dislocation described by ``self.geometry``.
@@ -363,7 +338,8 @@ class ScrewDislocation(CalculatorWorkflow):
             "arrowwidth": 1 / 100,
             "arrowscale": 2.5,
         }
-        dd.plot("z", use0z=True, atomcmap="rainbow", **plot_params)
+        with atomman_cmap_compat():
+            dd.plot("z", use0z=True, atomcmap="rainbow", **plot_params)
         plt.title(f"DD map: {self.element}")
         plt.savefig(filename, dpi=300)
         return plt.gcf()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -36,14 +37,18 @@ BCC_INTERSTITIALS = {
     "inter_111": InterstitialSite(position=((0.33, 0.33, 0.33), (0.7, 0.7, 0.7)), dumbbell=True),
 }
 
-#: Tetrahedral H sites in one in-plane cell of a traction-separation slab, as
-#: fractional ``(u, v, w, surface)``. Used by ``TractionSeparationWorkflow``.
-BCC_SURFACE_H_SITES = (
+#: Tetrahedral interstitial sites in one in-plane cell of a traction-separation
+#: slab, as fractional ``(u, v, w, surface)``: the default adsorption sites of
+#: ``TractionSeparationWorkflow`` for any small adsorbate (H, He, ...).
+BCC_SURFACE_TETRAHEDRAL_SITES = (
     (0.37, 0.5, 0.5, "top"),
     (0.37, 0.0, 0.5, "top"),
     (0.37, 0.5, 0.5, "bottom"),
     (0.87, 0.0, 0.5, "bottom"),
 )
+
+#: Deprecated name of :data:`BCC_SURFACE_TETRAHEDRAL_SITES`.
+BCC_SURFACE_H_SITES = BCC_SURFACE_TETRAHEDRAL_SITES
 
 #: High-symmetry path for the BCC phonon dispersion.
 BCC_PHONON = PhononPath(
@@ -96,15 +101,21 @@ BCC = CrystalPrototype(
 register_prototype(BCC)
 
 #: Initial lattice-parameter guesses (Angstrom) for the packaged BCC references.
+#: Seed data for the material registry; read a value with ``get_material("W").initial_a0``.
 BCC_INITIAL_A0 = {"V": 2.997, "Nb": 3.307, "Ta": 3.163, "Mo": 3.319, "W": 3.185}
 
 
 def bcc_material(element: str, initial_a0: float | None = None) -> Material:
-    """Return a BCC material for ``element``.
+    """Deprecated: use ``resolve_material(element, initial_a0, structure="bcc")``.
 
     Uses the registered material when there is one, otherwise builds an
     unregistered one, which then needs ``initial_a0``.
     """
+    warnings.warn(
+        'bcc_material is deprecated; use resolve_material(element, initial_a0, structure="bcc")',
+        DeprecationWarning,
+        stacklevel=2,
+    )
     registered = MATERIAL_REGISTRY.get(element.lower())
     if registered is not None and registered.prototype is BCC:
         if initial_a0 is None or initial_a0 == registered.initial_a0:

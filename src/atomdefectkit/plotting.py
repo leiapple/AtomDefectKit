@@ -9,8 +9,10 @@ return the saved path.
 
 from __future__ import annotations
 
+import contextlib
 import os
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -33,6 +35,29 @@ POINT_DEFECT_LABELS = {
 }
 
 DEFAULT_LABEL = "Calculated"
+
+
+@contextlib.contextmanager
+def atomman_cmap_compat():
+    """Provide ``matplotlib.cm.get_cmap`` while atomman draws a figure.
+
+    Matplotlib 3.9 removed ``cm.get_cmap``, which atomman's DD-map plotting
+    still calls. The shim is installed only inside this context, so importing
+    AtomDefectKit does not change Matplotlib for anyone else.
+    """
+    if hasattr(matplotlib.cm, "get_cmap"):
+        yield
+        return
+
+    def get_cmap(name=None, lut=None):
+        cmap = matplotlib.colormaps.get_cmap(name)
+        return cmap.resampled(lut) if lut is not None else cmap
+
+    matplotlib.cm.get_cmap = get_cmap
+    try:
+        yield
+    finally:
+        del matplotlib.cm.get_cmap
 
 
 def point_defect_label(key: str) -> str:
@@ -179,11 +204,11 @@ def plot_phonon_dispersion(result: PhononResult, save_path, title=None) -> str:
     def k_label(label):
         return "Γ" if label == "G" else label
 
-    labels_path = result.labels_path
+    band_path = result.band_path
     tick_positions = [result.distances[0][0]]
-    tick_labels = [k_label(labels_path[0][0])]
+    tick_labels = [k_label(band_path[0][0])]
     segment = 0
-    for label_path in labels_path:
+    for label_path in band_path:
         for label in label_path[1:]:
             tick_positions.append(result.distances[segment][-1])
             tick_labels.append(k_label(label))
@@ -240,6 +265,70 @@ def plot_traction_separation(curves, save_path, title="Traction-Separation Curve
     return _plot_curves(curves, "Separation distance (Å)", "Normal stress (GPa)", title, save_path, figsize=(6, 4))
 
 
+def plot_coverage_scan(results, save_dir) -> dict[str, str]:
+    """Plot an adsorbate-coverage traction-separation scan.
+
+    Writes ``ts_curves_colorbar_effcov.png`` (mean traction curves coloured by
+    effective coverage, with a +-1 standard deviation band),
+    ``surface_energy_bar_theta.png`` (surface energy from the traction integral)
+    and ``theta_vs_sigma_max.png`` (peak traction) to ``save_dir``.
+
+    Args:
+        results: Dictionary returned by
+            :meth:`~atomdefectkit.traction_separation.TractionSeparationWorkflow.run_adsorbate_separation`.
+        save_dir: Output directory.
+
+    Returns:
+        dict[str, str]: Saved paths keyed ``"curves"``, ``"surface_energy"`` and ``"sigma_max"``.
+    """
+    from matplotlib import cm
+    from matplotlib.colors import Normalize
+
+    symbol = results.get("adsorbate", "H")
+    coverages = results.get("coverages", results.get("nH_sorted"))
+    thetas = np.array([results["theta_eff"][n] for n in coverages])
+    paths = {}
+
+    fig, ax = plt.subplots(figsize=(7, 5.5))
+    cmap = plt.get_cmap("viridis")
+    norm = Normalize(vmin=0.0, vmax=1.0)
+    for n, theta in zip(coverages, thetas, strict=True):
+        x = results["ts_data"][n]["x"]
+        mean_y = results["mean_ts"][n]
+        std_y = results["std_ts"][n]
+        color = cmap(norm(theta))
+        ax.plot(x, mean_y, lw=2.0, marker="v", color=color)
+        ax.fill_between(x, mean_y - std_y, mean_y + std_y, color=color, alpha=0.2)
+    ax.axhline(0.0, color="k", lw=1.0, alpha=0.5)
+    ax.set_xlabel("Separation distance (Å)")
+    ax.set_ylabel("Normal stress (GPa)")
+    ax.set_title(f"TS curves with effective {symbol} coverage", fontsize=12)
+    ax.set_xlim(left=0.0)
+    mappable = cm.ScalarMappable(cmap=cmap, norm=norm)
+    mappable.set_array([])
+    fig.colorbar(mappable, ax=ax, pad=0.02).set_label(rf"Effective surface {symbol} coverage $\theta$")
+    paths["curves"] = _save(fig, os.path.join(save_dir, "ts_curves_colorbar_effcov.png"))
+
+    fig, ax = plt.subplots(figsize=(7, 5.0))
+    gammas = np.array([results["gamma_data"][n] for n in coverages])
+    ax.bar(thetas, gammas, width=0.03, color=cmap(thetas), edgecolor="black")
+    for theta, gamma in zip(thetas, gammas, strict=True):
+        ax.text(theta, gamma, f"{gamma:.2f}", ha="center", va="bottom", fontsize=9)
+    ax.set_xticks(thetas, [f"{theta:.2f}" for theta in thetas])
+    ax.set_xlabel(rf"Effective {symbol} coverage $\theta$")
+    ax.set_ylabel("Surface energy (J/m²)")
+    ax.set_title("Surface energy from TS integration vs effective coverage", fontsize=12)
+    paths["surface_energy"] = _save(fig, os.path.join(save_dir, "surface_energy_bar_theta.png"))
+
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    ax.plot(thetas, [results["sigma_max"][n] for n in coverages], marker="o", linestyle="-")
+    ax.set_xlabel(rf"Effective {symbol} coverage $\theta$")
+    ax.set_ylabel(r"Maximum normal stress $\sigma_\mathrm{max}$ (GPa)")
+    ax.set_title(r"$\theta$-$\sigma_\mathrm{max}$ relation from TS curves", fontsize=12)
+    paths["sigma_max"] = _save(fig, os.path.join(save_dir, "theta_vs_sigma_max.png"))
+    return paths
+
+
 def plot_peierls_barrier(barriers, save_path, title="Peierls Barrier") -> str:
     """Plot Peierls barriers in meV per dislocation.
 
@@ -277,8 +366,10 @@ def plot_core_trajectory(profile, save_path, title="Screw-core trajectory") -> s
 
 
 __all__ = [
+    "atomman_cmap_compat",
     "plot_basic_properties",
     "plot_core_trajectory",
+    "plot_coverage_scan",
     "plot_peierls_barrier",
     "plot_phonon_dispersion",
     "plot_stacking_fault",

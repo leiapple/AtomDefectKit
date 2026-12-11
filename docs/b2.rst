@@ -1,7 +1,8 @@
 Ordered B2 workflow
 ===================
 
-Download the :download:`complete GRACE installation and usage guide <B2_GRACE_GUIDE.md>`.
+The :doc:`b2-grace` guide walks through installation, GRACE models, bulk
+and gamma-line runs, Peierls barriers and an HPC job for B2 compounds.
 
 The B2 layer keeps crystal chemistry and slip geometry explicit while reusing
 AtomDefectKit's model loaders, bulk-property methods, stacking-fault workflow,
@@ -20,8 +21,8 @@ and ``--initial-a0``:
 
 .. code-block:: bash
 
-   uv run --extra grace python scripts/run_benchmark.py --model grace --element NiAl,CoTi,FeAl
-   uv run --extra grace python scripts/run_benchmark.py --model grace --element CuZn \
+   uv run --extra grace atomdefectkit --model grace --material NiAl,CoTi,FeAl
+   uv run --extra grace atomdefectkit --model grace --material CuZn \
        --structure b2 --initial-a0 2.95
 
 The benchmark runs the EOS, elastic constants, one vacancy (on the first
@@ -136,9 +137,9 @@ can be scanned.
    from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
 
    mono = DislocationMonopole("NiAl", a0, cij, calc, "edge_-111_110", working_dir="NiAl")
-   # prototype=True: paper line length, 40 A mobile radius (~20 k atoms).
+   # quick=True: paper line length, 40 A mobile radius (~20 k atoms).
    # prototype=False: paper cell (Table A.7), 28 nm radius, ~0.5 M atoms.
-   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110", prototype=True), partial_separation=16.0)
+   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110", quick=True), partial_separation=16.0)
    mono.relax(fmax=0.01, relax_line_length=True)
    mono.plot_differential_displacement_map()
    profile = mono.energy_profile([10, 20, 40, 80])  # E_atm(R), Eq. A.1

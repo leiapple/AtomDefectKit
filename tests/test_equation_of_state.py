@@ -25,7 +25,7 @@ def test_birch_murnaghan_scan_scales_lattice_not_volume_factor():
     scales = np.array([0.95, 1.0, 1.05])
     volumes, _, a0_fit = workflow.calculate_equilibrium_a0_birch_murnaghan(
         atoms,
-        vol_range=scales,
+        scales=scales,
     )
 
     assert np.allclose(volumes, atoms.get_volume() * scales**3)

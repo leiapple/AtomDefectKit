@@ -1,11 +1,17 @@
-"""Progress-printing helper for long example workflows."""
+"""Progress messages for long benchmark runs.
+
+Messages go to the ``atomdefectkit.progress`` logger at INFO level, so a library
+user can silence or redirect them with :mod:`logging`. Scripts that want to see
+them call ``logging.basicConfig(level=logging.INFO)``.
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
+import logging
+
+logger = logging.getLogger("atomdefectkit.progress")
 
 
 def progress(message: str) -> None:
-    """Print a timestamped progress message and flush immediately."""
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    print(f"[{timestamp}] {message}", flush=True)
+    """Log a progress message at INFO level."""
+    logger.info(message)

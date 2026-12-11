@@ -9,11 +9,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from matscipy.calculators.eam import EAM
-from matscipy.calculators.eam.calculator import _make_splines
-from matscipy.calculators.eam.io import read_eam
 
 from atomdefectkit.dislocation import DislocationMonopole
+from atomdefectkit.utils.eam import load_eam
+
+#: Uses the packaged W/NiAl EAM potentials; deselect with ``-m "not eam"``.
+pytestmark = pytest.mark.eam
 
 POTENTIAL = Path(__file__).parent / "data" / "NiAl_Mishin2009.eam.alloy"
 
@@ -27,16 +28,8 @@ CIJ[3, 3] = CIJ[4, 4] = CIJ[5, 5] = 121.96
 
 
 def load_nial_eam(stride=10):
-    """Load EAM09 with every ``stride``-th tabulated point, for speed."""
-    _, params, F, f, rep = read_eam(str(POTENTIAL), kind="eam/alloy")
-    dr = params.distance_grid_spacing * stride
-    return EAM(
-        atomic_numbers=params.atomic_numbers,
-        F=_make_splines(params.density_grid_spacing * stride, F[..., ::stride]),
-        f=_make_splines(dr, f[..., ::stride]),
-        rep=_make_splines(dr, rep[..., ::stride]),
-        cutoff=params.cutoff,
-    )
+    """Load the potential with every ``stride``-th tabulated point, for speed."""
+    return load_eam(POTENTIAL, kind="eam/alloy", stride=stride)
 
 
 @pytest.mark.parametrize(

@@ -5,17 +5,39 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
+from ase import Atoms
 
 from atomdefectkit.results import PhononResult
 from atomdefectkit.utils.deprecation import renamed_kwargs
 
 
-@renamed_kwargs(npoints="n_points")
+def _ase_to_phonopy(structure):
+    """Convert ASE ``Atoms`` to ``PhonopyAtoms``."""
+    from phonopy.structure.atoms import PhonopyAtoms
+
+    return PhonopyAtoms(
+        symbols=structure.get_chemical_symbols(),
+        cell=structure.cell.array,
+        scaled_positions=structure.get_scaled_positions(),
+    )
+
+
+def _phonopy_to_ase(cell):
+    """Convert a phonopy cell to periodic ASE ``Atoms``."""
+    return Atoms(
+        symbols=list(cell.symbols),
+        cell=np.asarray(cell.cell),
+        scaled_positions=np.asarray(cell.scaled_positions),
+        pbc=True,
+    )
+
+
+@renamed_kwargs(npoints="n_points", labels_path="band_path")
 def phonon_band_structure(
     atoms,
     calculator,
     special_points=None,
-    labels_path=None,
+    band_path=None,
     supercell_matrix=None,
     primitive_matrix="auto",
     displacement=0.01,
@@ -28,8 +50,9 @@ def phonon_band_structure(
         calculator: ASE calculator.
         special_points: High-symmetry points in fractional reciprocal
             coordinates. When omitted, ASE derives them from the primitive cell.
-        labels_path: Band path as a sequence of label paths, e.g.
-            ``[['N', 'G', 'H', 'P', 'G']]``. Derived by ASE when omitted.
+        band_path: Special-point labels of each path segment, e.g.
+            ``[['N', 'G', 'H', 'P', 'G']]`` (any nested sequence). Derived by
+            ASE when omitted.
         supercell_matrix: Phonopy supercell matrix. Defaults to a 3x3x3 diagonal supercell.
         primitive_matrix: Primitive-cell setting passed to phonopy.
         displacement: Finite-displacement amplitude in Angstrom.
@@ -45,29 +68,12 @@ def phonon_band_structure(
     try:
         import ase
         import spglib
-        from ase import Atoms
         from ase.cell import Cell
         from phonopy import Phonopy
         from phonopy.phonon.band_structure import get_band_qpoints_and_path_connections
-        from phonopy.structure.atoms import PhonopyAtoms
         from phonopy.structure.cells import PrimitiveMatrixAutoDefaultWarning
     except ImportError as exc:
         raise ImportError("Phonon dispersion requires the optional dependencies 'phonopy' and 'spglib'.") from exc
-
-    def ase_to_phonopy(structure):
-        return PhonopyAtoms(
-            symbols=structure.get_chemical_symbols(),
-            cell=structure.cell.array,
-            scaled_positions=structure.get_scaled_positions(),
-        )
-
-    def phonopy_to_ase(cell):
-        return Atoms(
-            symbols=list(cell.symbols),
-            cell=np.asarray(cell.cell),
-            scaled_positions=np.asarray(cell.scaled_positions),
-            pbc=True,
-        )
 
     if supercell_matrix is None:
         supercell_matrix = np.diag([3, 3, 3])
@@ -76,7 +82,7 @@ def phonon_band_structure(
         if primitive_matrix == "auto":
             warnings.filterwarnings("ignore", category=PrimitiveMatrixAutoDefaultWarning)
         phonon = Phonopy(
-            unitcell=ase_to_phonopy(atoms),
+            unitcell=_ase_to_phonopy(atoms),
             supercell_matrix=supercell_matrix,
             primitive_matrix=primitive_matrix,
         )
@@ -84,7 +90,7 @@ def phonon_band_structure(
 
     set_of_forces = []
     for cell in phonon.supercells_with_displacements:
-        displaced = phonopy_to_ase(cell)
+        displaced = _phonopy_to_ase(cell)
         displaced.calc = calculator
         forces = displaced.get_forces()
         forces -= np.mean(forces, axis=0)
@@ -99,15 +105,15 @@ def phonon_band_structure(
 
     if special_points is None:
         special_points = cell.get_bravais_lattice().get_special_points()
-    if labels_path is None:
-        labels_path = ase.dft.kpoints.parse_path_string(cell.bandpath().path)
-    labels_path = [list(segment) for segment in labels_path]
+    if band_path is None:
+        band_path = ase.dft.kpoints.parse_path_string(cell.bandpath().path)
+    band_path = [list(segment) for segment in band_path]
 
     labels = []
     path = []
-    for label_path in labels_path:
+    for labels_of_segment in band_path:
         segment = []
-        for label in label_path:
+        for label in labels_of_segment:
             labels.append(label)
             segment.append(list(special_points[label]))
         path.append(segment)
@@ -118,7 +124,7 @@ def phonon_band_structure(
     return PhononResult(
         distances=[np.asarray(d) for d in bands["distances"]],
         frequencies=[np.asarray(f) for f in bands["frequencies"]],
-        labels_path=labels_path,
+        band_path=band_path,
         formula="".join(phonon.primitive.symbols),
         force_constants=phonon.force_constants,
     )

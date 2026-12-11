@@ -52,10 +52,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--material", default="NiAl")
     parser.add_argument("--eam", type=Path, required=True, help="eam/alloy potential file")
-    parser.add_argument("--out", type=Path, default=Path("b2_dislocations"))
+    parser.add_argument("--output-dir", "--out", dest="output_dir", type=Path, default=Path("b2_dislocations"))
     parser.add_argument("--paper-cell", action="store_true", help="use the paper's 28 nm cells")
     parser.add_argument("--fmax", type=float, default=0.005)
-    parser.add_argument("--steps", type=int, default=5000)
+    parser.add_argument("--max-steps", "--steps", dest="max_steps", type=int, default=5000)
     parser.add_argument(
         "--split",
         nargs="*",
@@ -76,10 +76,10 @@ def main():
     rows = []
     for name, separation in runs:
         label = name if separation is None else f"{name}_split{separation:g}"
-        workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.out / label)
-        cell = la_rosa_2025_cell(material.id, name, prototype=not args.paper_cell)
+        workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.output_dir / label)
+        cell = la_rosa_2025_cell(material.id, name, quick=not args.paper_cell)
         atoms = workflow.build(**cell, partial_separation=separation)
-        relaxed = workflow.relax(fmax=args.fmax, max_steps=args.steps)
+        relaxed = workflow.relax(fmax=args.fmax, max_steps=args.max_steps)
         relaxed.write(workflow.path("relaxed.extxyz"))
         workflow.plot_differential_displacement_map()
         row = {"run": label, "n_atoms": len(atoms), "energy_eV": relaxed.get_potential_energy()}
@@ -91,13 +91,14 @@ def main():
         rows.append(row)
         print(row)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    with open(args.out / "summary.csv", "w", newline="") as handle:
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with open(args.output_dir / "summary.csv", "w", newline="") as handle:
         fields = list(dict.fromkeys(key for row in rows for key in row))
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core). Summary: {args.out / 'summary.csv'}")
+    print("Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core).")
+    print(f"Summary: {args.output_dir / 'summary.csv'}")
 
 
 if __name__ == "__main__":

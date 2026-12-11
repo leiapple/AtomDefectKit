@@ -158,11 +158,6 @@ class PhononPath:
             object.__setattr__(self, "path", tuple(tuple(segment) for segment in self.path))
 
     @property
-    def labels_path(self) -> list[list[str]] | None:
-        """Return the band path in the nested-list form used by the phonon workflow."""
-        return None if self.path is None else [list(segment) for segment in self.path]
-
-    @property
     def supercell_matrix(self) -> np.ndarray:
         """Diagonal 3x3 supercell matrix built from ``supercell``."""
         return np.diag(self.supercell)

@@ -57,13 +57,13 @@ def test_compare_writes_overlays_and_zero_differences_for_identical_data(tmp_pat
     assert {row["model_label"] for row in rows} == {"Model"}
 
 
-def test_packaged_barrier_is_converted_to_mev_per_dislocation(compare_script):
-    raw = np.loadtxt(reference_file("W", "peierls_barrier"))
+def test_packaged_barrier_is_in_mev_per_dislocation(compare_script):
     barrier = compare_script.read_barrier(reference_file("W", "peierls_barrier"))
 
     assert isinstance(barrier, PeierlsBarrierResult)
     assert barrier.reaction_coordinate[-1] == pytest.approx(1.0)
-    assert barrier.barrier_mev == pytest.approx(1000 * (raw[:, 2].max() - raw[:, 2].min()) / 2)
+    # VASP NEB: 0.196003 eV for the two-dislocation dipole cell.
+    assert barrier.barrier_mev == pytest.approx(1000 * 0.196003 / 2)
 
 
 def test_custom_reference_dir_and_two_runs(tmp_path, compare_script):

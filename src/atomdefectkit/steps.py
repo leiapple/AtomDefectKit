@@ -163,7 +163,7 @@ def _rename_options(step: Step, values: Mapping[str, Any]) -> dict:
     return renamed
 
 
-def step_options(steps: Iterable[str], overrides: Mapping[str, Mapping[str, Any]] | None = None) -> dict:
+def merged_step_options(steps: Iterable[str], overrides: Mapping[str, Mapping[str, Any]] | None = None) -> dict:
     """Merge per-step option overrides over each step's defaults.
 
     Args:
@@ -192,31 +192,26 @@ class BenchmarkContext:
     """What a benchmark step can read and where it writes.
 
     Attributes:
-        workflow: :class:`~atomdefectkit.basic_properties.BasicProperties`
-            holding the calculator; ``workflow.working_dir`` is the output directory.
+        calculator: ASE calculator being benchmarked.
+        working_dir: Output directory.
         material: Material being benchmarked.
         label: Model label for results and figure titles.
         options: Options of the running step (defaults merged with overrides).
         results: Return values of the steps that already ran, keyed by step name.
         plot: Whether steps should write figures.
+        workflow: The object passed to ``run_benchmark``, if it was a workflow
+            such as :class:`~atomdefectkit.basic_properties.BasicProperties`;
+            otherwise ``None``. Built-in steps do not use it.
     """
 
-    workflow: Any
+    calculator: Any
+    working_dir: str
     material: Any
     label: str
     options: dict = field(default_factory=dict)
     results: dict = field(default_factory=dict)
     plot: bool = True
-
-    @property
-    def calculator(self):
-        """ASE calculator of the workflow being benchmarked."""
-        return self.workflow.calculator
-
-    @property
-    def working_dir(self) -> str:
-        """Directory the workflow writes its outputs to."""
-        return self.workflow.working_dir
+    workflow: Any = None
 
     def path(self, *parts) -> str:
         """Return a path under the output directory, creating parent directories."""
@@ -237,7 +232,15 @@ __all__ = [
     "Step",
     "available_steps",
     "get_step",
+    "merged_step_options",
     "register_step",
     "resolve_steps",
     "step_options",
 ]
+
+
+
+def step_options(steps, overrides=None) -> dict:
+    """Deprecated alias of :func:`merged_step_options`."""
+    warnings.warn("step_options is deprecated; use merged_step_options", DeprecationWarning, stacklevel=2)
+    return merged_step_options(steps, overrides)

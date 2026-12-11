@@ -132,7 +132,8 @@ B2 = CrystalPrototype(
 register_prototype(B2)
 
 #: Starting lattice constants (Angstrom) for the B2 compounds in the GRACE guide,
-#: as ``(corner species, body-centre species, a0)``. They are starting guesses only.
+#: as ``(corner species, body-centre species, a0)``. They are starting guesses only and
+#: seed the material registry; read a value with ``get_material("NiAl").initial_a0``.
 B2_COMPOUNDS = {
     "NiAl": ("Ni", "Al", 2.88),
     "CoTi": ("Co", "Ti", 3.00),

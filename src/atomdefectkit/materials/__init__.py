@@ -50,6 +50,7 @@ from atomdefectkit.materials.bcc import (
     BCC_SCREW,
     BCC_STACKING_FAULTS,
     BCC_SURFACE_H_SITES,
+    BCC_SURFACE_TETRAHEDRAL_SITES,
     bcc_material,
 )
 
@@ -65,6 +66,7 @@ __all__ = [
     "BCC_SCREW",
     "BCC_STACKING_FAULTS",
     "BCC_SURFACE_H_SITES",
+    "BCC_SURFACE_TETRAHEDRAL_SITES",
     "LA_ROSA_2025_MOBILE_RADIUS_NM",
     "LA_ROSA_2025_MONOPOLE_CELLS",
     "MATERIAL_REGISTRY",
