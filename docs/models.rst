@@ -12,7 +12,7 @@ The public entry points are:
 * ``atomdefectkit.available_models()``
 * ``atomdefectkit.available_model_metadata()``
 * ``atomdefectkit.load_model()``
-* ``atomdefectkit.BasicProperties.BasicProperties(model_name=...)``
+* ``atomdefectkit.BasicProperties(model_name=...)``
 
 Listing available models
 ------------------------
@@ -102,6 +102,19 @@ Backend-specific notes
    Often benefits from ``default_dtype="float64"`` for geometry optimization
    and elastic-property calculations.
 
-``7net``, ``fairchem``, ``grace``, ``upet``
-   Have dedicated example scripts in ``scripts/`` and batch wrappers for the
-   BCC element set used in the project.
+``grace``
+   Foundation models are selected with ``model_name``; see :doc:`b2-grace`
+   for downloading and caching them.
+
+Every backend runs through the same ``atomdefectkit`` command
+(:doc:`examples`).
+
+Parameters
+----------
+
+These tables are generated from ``atomdefectkit.available_model_metadata()``
+when the documentation is built, so they always match the installed loaders.
+Pass the parameters as ``model_parameters`` (Python) or ``--model-params``
+(command line).
+
+.. include:: _generated/model_parameters.rst

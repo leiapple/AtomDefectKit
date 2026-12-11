@@ -22,7 +22,7 @@ def _log(prefix, name):
 def bulk_energy_per_atom(atoms, calculator, logfile_prefix=None) -> float:
     """Relax the atomic positions of a copy of ``atoms`` and return its energy per atom in eV.
 
-    Pass it as ``bulk_energy_per_atom`` to :func:`surface_energy` to avoid
+    Pass it as ``bulk_energy`` to :func:`surface_energy` to avoid
     recomputing it for every surface.
     """
     bulk = relax_two_stage(atoms.copy(), calculator, logfile_prefix=logfile_prefix)

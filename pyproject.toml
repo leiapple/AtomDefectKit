@@ -78,7 +78,7 @@ upet = ["upet", "pandas>=2.2.3"]
 chgnet = ["chgnet", "pandas>=2.2.3"]
 
 [project.scripts]
-atomdefectkit = "atomdefectkit:main"
+atomdefectkit = "atomdefectkit.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/leiapple/AtomDefectKit"
@@ -123,6 +123,9 @@ maxvolpy = { SETUPTOOLS_USE_DISTUTILS = "stdlib" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+    "eam: uses the EAM potentials in tests/data (slower; deselect with -m 'not eam')",
+]
 filterwarnings = [
     "ignore:'oneOf' deprecated - use 'one_of':DeprecationWarning:matplotlib\\._fontconfig_pattern",
     "ignore:'parseString' deprecated - use 'parse_string':DeprecationWarning:matplotlib\\._fontconfig_pattern",
@@ -134,7 +137,7 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["demo", "docs"]
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "D", "N", "B", "UP", "RUF"]

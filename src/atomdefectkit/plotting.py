@@ -366,8 +366,10 @@ def plot_core_trajectory(profile, save_path, title="Screw-core trajectory") -> s
 
 
 __all__ = [
+    "atomman_cmap_compat",
     "plot_basic_properties",
     "plot_core_trajectory",
+    "plot_coverage_scan",
     "plot_peierls_barrier",
     "plot_phonon_dispersion",
     "plot_stacking_fault",

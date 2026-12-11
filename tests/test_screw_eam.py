@@ -14,30 +14,19 @@ import numpy as np
 import pytest
 from ase.build import bulk
 from matscipy.calculators.eam import EAM
-from matscipy.calculators.eam.calculator import _make_splines
-from matscipy.calculators.eam.io import read_eam
 
 from atomdefectkit import BasicProperties
+from atomdefectkit.utils.eam import load_eam
+
+#: Uses the packaged W/NiAl EAM potentials; deselect with ``-m "not eam"``.
+pytestmark = pytest.mark.eam
 
 POTENTIAL = Path(__file__).parent / "data" / "w_eam4.fs"
 
 
 def load_w_eam(stride=50):
-    """Load the W potential with every ``stride``-th tabulated point.
-
-    The file tabulates 100001 points per function, which makes scipy's spline
-    evaluation the bottleneck. Keeping 2001 points changes forces by less
-    than 1e-4 eV/A and makes evaluation about 30x faster.
-    """
-    _, params, F, f, rep = read_eam(str(POTENTIAL), kind="eam/fs")
-    dr = params.distance_grid_spacing * stride
-    return EAM(
-        atomic_numbers=params.atomic_numbers,
-        F=_make_splines(params.density_grid_spacing * stride, F[..., ::stride]),
-        f=_make_splines(dr, f[..., ::stride]),
-        rep=_make_splines(dr, rep[..., ::stride]),
-        cutoff=params.cutoff,
-    )
+    """Load the potential with every ``stride``-th tabulated point, for speed."""
+    return load_eam(POTENTIAL, kind="eam/fs", stride=stride)
 
 
 def test_resampled_potential_matches_full_table():

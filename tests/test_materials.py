@@ -1,18 +1,15 @@
-"""Tests for the materials layer: prototypes, the registry, and structure-independent workflows."""
+"""Tests for the materials layer: prototypes, the registry and materials in the benchmark."""
 
 import json
 
 import numpy as np
 import pytest
-from ase import Atoms
 from ase.build import bulk
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties
-from atomdefectkit.b2 import B2Crystal
 from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.materials import (
-    B2,
     BCC,
     MATERIAL_REGISTRY,
     CrystalPrototype,
@@ -25,8 +22,6 @@ from atomdefectkit.materials import (
     register_material,
     resolve_material,
 )
-from atomdefectkit.screw import ScrewDislocation
-from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 
 @pytest.fixture
@@ -130,96 +125,6 @@ def test_resolve_material_handles_ids_symbols_and_overrides(clean_registry):
         assert bcc_material("Nb") is get_material("Nb")
     register_material(Material("CuFCC", ("Cu",), FCC, 3.6))
     assert resolve_material("cufcc").prototype is FCC
-
-
-def test_b2_crystal_uses_the_b2_prototype():
-    crystal = B2Crystal(("Ni", "Al"), 2.88)
-    material = crystal.to_material()
-
-    assert material.prototype is B2
-    assert material.formula == "NiAl"
-    built = material.build()
-    assert built.get_chemical_symbols() == crystal.build().get_chemical_symbols()
-    assert np.array_equal(built.arrays["b2_sublattice"], [0, 1])
-    assert set(B2.stacking_faults) == {"{011}<100>", "{1-10}<111>"}
-
-
-def test_screw_workflow_needs_a_screw_geometry(tmp_path):
-    material = B2Crystal(("Ni", "Al"), 2.88).to_material()
-    with pytest.raises(ValueError, match="defines no screw-dislocation geometry"):
-        ScrewDislocation(material, 2.88, np.eye(6), calculator=None, working_dir=tmp_path)
-
-    tungsten = ScrewDislocation("W", 3.16, np.eye(6) * 100, calculator=None, working_dir=tmp_path)
-    assert tungsten.material is not None and tungsten.geometry is BCC.screw
-    assert np.allclose(tungsten.peierls_offset(), [3.16 * np.sqrt(6) / 3, 0, 0])
-
-
-def test_traction_separation_adsorbate_is_configurable(tmp_path):
-    slab = Atoms("W2", positions=[[0, 0, 1.0], [0, 0, 5.0]], cell=[3, 3, 6], pbc=True)
-    workflow = TractionSeparationWorkflow(slab, None, adsorbate="O", working_dir=tmp_path)
-    sites = [{"pos": np.array([0.0, 0.0, 2.0])}, {"pos": np.array([0.0, 0.0, 4.0])}]
-
-    decorated = workflow.add_adsorbates(slab, 2, sites[:1], sites[1:])
-
-    assert decorated.get_chemical_symbols().count("O") == 2
-    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6, adsorbate="O") == (1, 1)
-    assert TractionSeparationWorkflow.count_surface_adsorbates(decorated, z_tol=1.6) == (0, 0)
-
-
-def test_save_properties_reports_per_atom_values_and_generic_defects(tmp_path):
-    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
-    cij = np.eye(6) * 100.0
-
-    path = workflow.save_properties(
-        volumes=[40.0, 48.0],
-        energies=[-16.0, -20.0],
-        elastic_constants=cij,
-        surface_energy=[1.5],
-        point_defects={"octahedral": 3.0, "vacancy": 1.0},
-        millers=[(1, 1, 1)],
-        atoms_per_cell=4,
-        save_name="props.json",
-    )
-
-    data = json.loads(open(path, encoding="utf-8").read())
-    assert data["volumes"] == [10.0, 12.0]
-    assert data["energies"] == [-4.0, -5.0]
-    assert data["Cij"] == cij.tolist()
-    assert list(k for k in data if k.endswith("_formation_energy")) == [
-        "vacancy_formation_energy",
-        "octahedral_formation_energy",
-    ]
-
-
-def test_save_properties_keeps_legacy_keywords_and_rejects_typos(tmp_path):
-    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
-    path = workflow.save_properties([2.0], [-2.0], np.eye(6), [1.0], vacancy_formation_energy=2.5,
-                                    miller_indices_list=[(1, 0, 0)])
-    data = json.loads(open(path, encoding="utf-8").read())
-    assert data["volumes"] == [1.0]  # default: two-atom BCC cell
-    assert data["vacancy_formation_energy"] == 2.5
-
-    with pytest.raises(TypeError, match="unexpected keyword"):
-        workflow.save_properties([1.0], [1.0], np.eye(6), [1.0], vacancy_energy=2.5)
-    with pytest.raises(TypeError, match="point_defects must be a mapping"):
-        workflow.save_properties([1.0], [1.0], np.eye(6), [1.0], 2.5)
-
-
-def test_basic_properties_plot_tolerates_defects_missing_from_other_datasets(tmp_path):
-    from atomdefectkit.data import reference_file
-    from atomdefectkit.plotting import plot_basic_properties
-
-    workflow = BasicProperties(calculator=EMT(), working_dir=tmp_path)
-    path = workflow.save_properties(
-        np.linspace(26, 28, 5), -np.linspace(16, 17, 5), np.eye(6), [2.4, 2.3],
-        point_defects={"vacancy": 2.5, "crowdion": 3.0},
-        millers=[(1, 0, 0), (2, 1, 0)],
-    )
-
-    figure = plot_basic_properties({"EMT": path, "DFT": reference_file("V", "basic_properties")},
-                                   tmp_path / "comparison.pdf")
-
-    assert (tmp_path / "comparison.pdf").is_file() and figure.endswith("comparison.pdf")
 
 
 def test_run_benchmark_works_for_a_new_prototype_without_code_changes(tmp_path, clean_registry):

@@ -3,9 +3,11 @@ import pytest
 from ase.calculators.emt import EMT
 
 from atomdefectkit import BasicProperties
+from atomdefectkit.b2 import B2Crystal
 from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.bulk import check_cubic_stability
 from atomdefectkit.dislocation import DislocationMonopole
+from atomdefectkit.materials import BCC
 from atomdefectkit.screw import ScrewDislocation
 
 
@@ -46,3 +48,13 @@ def test_benchmark_reports_negative_c44_and_skips_the_screw_step(tmp_path, monke
     results = run_benchmark(BasicProperties(calculator=EMT(), working_dir=tmp_path), "V", steps=["screw"], plot=False)
 
     assert "C44 = -5 GPa is not positive" in results["screw"]["skipped"]
+
+
+def test_screw_workflow_needs_a_screw_geometry(tmp_path):
+    material = B2Crystal(("Ni", "Al"), 2.88).to_material()
+    with pytest.raises(ValueError, match="defines no screw-dislocation geometry"):
+        ScrewDislocation(material, 2.88, np.eye(6), calculator=None, working_dir=tmp_path)
+
+    tungsten = ScrewDislocation("W", 3.16, np.eye(6) * 100, calculator=None, working_dir=tmp_path)
+    assert tungsten.material is not None and tungsten.geometry is BCC.screw
+    assert np.allclose(tungsten.peierls_offset(), [3.16 * np.sqrt(6) / 3, 0, 0])

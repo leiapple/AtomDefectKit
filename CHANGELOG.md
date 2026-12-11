@@ -138,3 +138,27 @@ aliases and helpers are listed below with their replacements.
   `n_points`.
 - Ruff now also checks Google-style docstrings (`D`), naming (`N`), bugbear
   (`B`), pyupgrade (`UP`) and Ruff rules (`RUF`).
+
+### Scripts, tests and documentation (Part C)
+
+- The benchmark driver is part of the package: run `atomdefectkit --model
+  <name> --material <id>` (`atomdefectkit.cli`). `scripts/run_benchmark.py`
+  still works and calls the same code.
+- Script flags are consistent: `--material` (was `--element`, or positional
+  species in `run_b2_grace.py`), `--output-dir` (was `--working-dir` or
+  `--out`), `--initial-a0` (was `--a0`), `--n-images` (was `--neb-replicas`),
+  `--max-steps` (was `--steps` in `run_b2_dislocations.py`). The old flags are
+  accepted as aliases.
+- `scripts/slurm_run_model_test.sh` is now `scripts/slurm_run_benchmark.sh`.
+- `utils.eam.load_eam(path, stride=...)` builds a matscipy EAM calculator and
+  can thin large tables for fast tests.
+- `demo/` is replaced by three notebooks in `examples/notebooks/` that run in
+  seconds with the W EAM in `tests/data/`.
+- Tests are split per module; new tests for surfaces and point defects,
+  phonons, plotting, a small NEB, the notebooks and the import lines in the
+  documentation. The EAM tests carry the `eam` marker.
+- Documentation: a shorter README, one installation page, new pages for
+  units and conventions, output files and this changelog, the B2 GRACE guide
+  rendered as a page, model-parameter tables generated from the loaders, and
+  `CalculatorWorkflow`, `utils.paths`, `utils.eam` and the CLI in the API
+  reference.

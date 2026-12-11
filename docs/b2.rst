@@ -1,7 +1,8 @@
 Ordered B2 workflow
 ===================
 
-Download the :download:`complete GRACE installation and usage guide <B2_GRACE_GUIDE.md>`.
+The :doc:`b2-grace` guide walks through installation, GRACE models, bulk
+and gamma-line runs, Peierls barriers and an HPC job for B2 compounds.
 
 The B2 layer keeps crystal chemistry and slip geometry explicit while reusing
 AtomDefectKit's model loaders, bulk-property methods, stacking-fault workflow,
@@ -20,8 +21,8 @@ and ``--initial-a0``:
 
 .. code-block:: bash
 
-   uv run --extra grace python scripts/run_benchmark.py --model grace --element NiAl,CoTi,FeAl
-   uv run --extra grace python scripts/run_benchmark.py --model grace --element CuZn \
+   uv run --extra grace atomdefectkit --model grace --material NiAl,CoTi,FeAl
+   uv run --extra grace atomdefectkit --model grace --material CuZn \
        --structure b2 --initial-a0 2.95
 
 The benchmark runs the EOS, elastic constants, one vacancy (on the first

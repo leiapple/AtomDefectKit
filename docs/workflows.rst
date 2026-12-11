@@ -86,19 +86,8 @@ Outputs
 ^^^^^^^
 
 ``run_benchmark`` writes model results only, in files whose names and columns
-match the packaged DFT data:
-
-.. code-block:: text
-
-   results.json                    summary of every step that ran
-   basic_properties.json           volumes/energies per atom, C11/C12/C44, surface and defect energies
-   phonon_bands.json
-   stacking_fault_<plane>.csv      reaction_coordinate,energy_J_per_m2
-   traction_separation_<hkl>.csv   separation,traction (Angstrom, GPa)
-   peierls_barrier.csv             reaction_coordinate,energy_meV_per_dislocation
-   core_trajectory.csv
-   figures/                        model-only figures
-   logs/  stacking_fault/  traction_separation/  screw_disloc/   logs and trajectories
+match the packaged DFT data. :doc:`outputs` lists every file with its columns
+and units, and :doc:`conventions` the units and axes.
 
 Comparing with DFT
 ^^^^^^^^^^^^^^^^^^

@@ -24,6 +24,10 @@ Contents
    installation
    models
    workflows
+   conventions
+   outputs
    b2
+   b2-grace
    examples
    api
+   changelog
