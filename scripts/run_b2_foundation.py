@@ -75,7 +75,12 @@ def parse_args(argv=None):
         "--dislocations", default=",".join(B2_QUADRUPOLE_GEOMETRIES),
         help="Comma-separated dislocations for the Peierls and core-energy steps.",
     )
-    parser.add_argument("--n-glide", type=int, default=8, help="Dipole separation in Peierls periods.")
+    parser.add_argument("--n-glide", type=int, default=8, help="Half the quadrupole cell length, in Peierls periods.")
+    parser.add_argument("--height-ratio", type=float, default=None, help="Quadrupole cell height over length (1.0).")
+    parser.add_argument(
+        "--peierls-layout", choices=("quadrupolar", "same_plane"), default="quadrupolar",
+        help="Cores on different glide planes (quadrupolar) or on one plane (earlier layout).",
+    )
     parser.add_argument("--line-repeats", type=int, default=1, help="Lattice periods along the line.")
     parser.add_argument("--n-images", type=int, default=9, help="NEB images, endpoints included.")
     parser.add_argument("--fmax", type=float, default=1e-3, help="Force tolerance in eV/A.")
@@ -171,6 +176,7 @@ def run_material(name: str, args) -> dict:
             start = time.time()
             summary["peierls"][dislocation] = workflow.calculate_peierls_barrier(
                 dislocation, cij, lattice_constant=a0, n_glide=args.n_glide,
+                layout=args.peierls_layout, height_ratio=args.height_ratio,
                 line_repeats=args.line_repeats, n_images=args.n_images, fmax=args.fmax,
             )
             timings[f"peierls_{dislocation}"] = time.time() - start

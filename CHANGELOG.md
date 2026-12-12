@@ -9,7 +9,11 @@
 - `B2Workflow.calculate_gamma_surface`, `calculate_gamma_paths`,
   `calculate_apb_energy` and `calculate_peierls_barrier`; `b2.cubic_elastic_summary`.
 - `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
-  dislocations, used for fixed-cell NEB Peierls barriers.
+  dislocations, used for fixed-cell NEB Peierls barriers. Default layout is the
+  standard (checkerboard) quadrupole with the cores on different glide planes;
+  the NEB end point is the relaxed start point translated by one Peierls period
+  (`translated_endpoint`), after a scan over core start offsets, and
+  `locate_cores` tracks both cores along the path.
 - `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
 - Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
   monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the

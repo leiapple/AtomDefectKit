@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 from ase import Atoms
 from ase.data import atomic_numbers
-from ase.geometry import find_mic
 
 from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
@@ -29,7 +28,12 @@ from atomdefectkit.materials import (
     SlipSystem,
 )
 from atomdefectkit.neb import DEFAULT_MODEL_LABEL, DEFAULT_N_IMAGES, PeierlsBarrier
-from atomdefectkit.quadrupole import B2_QUADRUPOLE_GEOMETRIES, build_quadrupole_cell
+from atomdefectkit.quadrupole import (
+    B2_QUADRUPOLE_GEOMETRIES,
+    build_quadrupole_cell,
+    locate_cores,
+    translated_endpoint,
+)
 from atomdefectkit.results import GammaSurface, PeierlsBarrierResult, StackingFaultCurve
 from atomdefectkit.stacking_fault import DEFAULT_MAX_STEPS, DEFAULT_N_LAYERS, DEFAULT_N_POINTS
 from atomdefectkit.units import EV_PER_A3_TO_GPA
@@ -127,6 +131,10 @@ def cubic_elastic_summary(cij) -> dict:
     cij = np.asarray(cij, dtype=float)
     c11, c12, c44 = float(cij[0, 0]), float(cij[0, 1]), float(cij[3, 3])
     return {"C11_GPa": c11, "C12_GPa": c12, "C44_GPa": c44, "zener_ratio": 2.0 * c44 / (c11 - c12)}
+
+
+#: Start offsets of both cores, in Peierls periods, tried before the NEB.
+DEFAULT_CORE_OFFSETS = (0.0, 0.25, 0.5, 0.75)
 
 
 class B2PeierlsBarrier(PeierlsBarrier):
@@ -462,6 +470,9 @@ class B2Workflow:
         lattice_constant: float | None = None,
         n_glide: int = 8,
         line_repeats: int = 1,
+        layout: str = "quadrupolar",
+        height_ratio: float | None = None,
+        core_offsets: Sequence[float] = DEFAULT_CORE_OFFSETS,
         partial_separation: float = 0.0,
         n_images: int = 9,
         fmax: float = 1e-3,
@@ -471,21 +482,35 @@ class B2Workflow:
     ) -> dict:
         """Peierls barrier of one dislocation type from NEB in a periodic quadrupole.
 
-        Both cores of the dipole glide by one Peierls period ``lambda``, the
-        shortest lattice translation along the glide direction; the cell is
-        fixed. Outputs go to ``peierls_barrier/<dislocation>/``.
+        1. Build the quadrupole (:func:`~atomdefectkit.quadrupole.build_quadrupole_cell`;
+           by default the standard quadrupolar layout, cores on different glide planes).
+        2. Relax it, at fixed cell, with both cores started at each of
+           ``core_offsets`` (fractions of the Peierls period ``lambda``) and
+           keep the lowest-energy structure as the start point.
+        3. Make the end point by translating that structure by one lattice
+           period along the glide direction and relabelling the atoms
+           (:func:`~atomdefectkit.quadrupole.translated_endpoint`): the same
+           minimum with both cores one ``lambda`` further, at the same energy.
+        4. Run a climbing-image NEB at fixed cell, and track both cores in
+           every image (:func:`~atomdefectkit.quadrupole.locate_cores`).
+
+        Outputs go to ``peierls_barrier/<dislocation>/``.
 
         Args:
             dislocation: Key of :data:`atomdefectkit.quadrupole.B2_QUADRUPOLE_GEOMETRIES`.
             elastic_constants: 6x6 elastic constants in GPa, used for the
                 anisotropic displacement field.
             lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
-            n_glide: Minimum dipole separation in Peierls periods.
+            n_glide: Half the cell length along the glide direction, in Peierls periods.
             line_repeats: Lattice periods along the line.
+            layout: ``"quadrupolar"`` or ``"same_plane"`` (the earlier layout).
+            height_ratio: Cell height over cell length; see
+                :func:`~atomdefectkit.quadrupole.build_quadrupole_cell`.
+            core_offsets: Start offsets of both cores, in units of ``lambda``.
             partial_separation: Start each a<111> dislocation as two b/2
-                partials this far apart (Angstrom); 0 builds a compact core.
+                partials this far apart (Angstrom); ``same_plane`` layout only.
             n_images: NEB images, endpoints included.
-            fmax: Force tolerance for the endpoints, eV/Angstrom.
+            fmax: Force tolerance for the start point, eV/Angstrom.
             neb_fmax: Force tolerance for the NEB, eV/Angstrom.
             max_steps: Maximum optimizer steps.
             label: Model label for the plot.
@@ -494,8 +519,9 @@ class B2Workflow:
             dict: ``E_P`` per unit length both as the peak-to-valley barrier and
             as the sinusoidal amplitude (half of it), the Burgers vector
             ``b``, the period ``lambda``, ``tau_P = 2 pi E_amp / (b lambda)``
-            (``2 pi E_P / b^2`` when ``lambda = b``), and ``tau_P_max_slope_GPa``,
-            the steepest slope of the NEB profile divided by ``b L``.
+            (``2 pi E_P / b^2`` when ``lambda = b``), ``tau_P_max_slope_GPa``
+            (the steepest slope of the NEB profile divided by ``b L``), the
+            core-offset scan, and the core positions along the path.
         """
         if dislocation not in B2_QUADRUPOLE_GEOMETRIES:
             raise ValueError(f"Unknown dislocation '{dislocation}'; choose from {sorted(B2_QUADRUPOLE_GEOMETRIES)}.")
@@ -505,54 +531,107 @@ class B2Workflow:
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
         quadrupole = build_quadrupole_cell(
             bulk, geometry, elastic_constants, n_glide=n_glide, line_repeats=line_repeats,
-            partial_separation=partial_separation,
+            partial_separation=partial_separation, layout=layout, height_ratio=height_ratio,
         )
-        initial = quadrupole.configuration(0.0)
-        final = quadrupole.configuration(quadrupole.glide_distance)
+        period = quadrupole.glide_distance
+        output_dir = self.working_dir / "peierls_barrier" / safe_label(dislocation)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        # 2. Core-offset scan: keep the lowest-energy relaxed start point.
+        trials = []
+        for fraction in core_offsets:
+            atoms = quadrupole.configuration(float(fraction) * period)
+            relax(atoms, self.calculator, fmax=fmax, steps=max_steps,
+                  logfile=str(output_dir / f"offset_{fraction:g}_relax.log"))
+            trials.append((float(fraction), atoms, float(atoms.get_potential_energy())))
+        counts = [len(atoms) for _, atoms, _ in trials]
+        common = max(set(counts), key=counts.count)
+        comparable = [trial for trial in trials if len(trial[1]) == common]
+        # Drop trials where the dipole annihilated: their excess energy over the
+        # perfect crystal is far below the others'.
+        bulk.calc = self.calculator
+        per_atom = bulk.get_potential_energy() / len(bulk)
+        excess = np.array([energy - len(atoms) * per_atom for _, atoms, energy in comparable])
+        survived = [trial for trial, value in zip(comparable, excess, strict=True) if value > 0.5 * excess.max()]
+        if len(survived) < len(comparable):
+            warnings.warn(
+                f"{dislocation}: the dipole annihilated for {len(comparable) - len(survived)} of "
+                f"{len(comparable)} start offsets (excess energies {np.round(excess, 2).tolist()} eV); "
+                "those were dropped.",
+                stacklevel=2,
+            )
+        comparable = survived
+        offset, initial, initial_energy = min(comparable, key=lambda trial: trial[2])
+        scan = {f"{fraction:g}": energy - initial_energy for fraction, atoms, energy in comparable}
+
+        # 3. End point: the same minimum, one Peierls period further.
+        final = translated_endpoint(initial, quadrupole.glide_translation())
+        final.calc = self.calculator
+        endpoint_difference = float(final.get_potential_energy() - initial_energy)
+        initial.write(output_dir / "initial.extxyz")
+        final.write(output_dir / "final.extxyz")
+
         workflow = B2PeierlsBarrier(
             initial_config=initial,
             final_config=final,
             calculator=self.calculator,
             label=label,
             n_images=n_images,
-            working_dir=self.working_dir / "peierls_barrier" / safe_label(dislocation),
+            working_dir=output_dir,
             dislocation_count=2,
         )
-        for name, atoms in (("initial", initial), ("final", final)):
-            relax(atoms, self.calculator, fmax=fmax, steps=max_steps, logfile=workflow.path(f"{name}_relax.log"))
-        displacement, _ = find_mic(final.positions - initial.positions, initial.cell, pbc=True)
-        endpoint_shift = float(np.linalg.norm(displacement, axis=1).max())
-        endpoint_difference = float(final.get_potential_energy() - initial.get_potential_energy())
-        if endpoint_shift < 0.1:
-            warnings.warn(
-                f"{dislocation}: the relaxed endpoints are the same structure (largest atomic "
-                f"difference {endpoint_shift:.3f} A); the cores moved during relaxation. "
-                "Use a larger cell (n_glide) or check the core site.",
-                stacklevel=2,
-            )
         workflow.run_neb(fmax=neb_fmax, max_steps=max_steps, require_same_cell=True)
         profile = workflow.barrier_profile()
+        # 4. Core positions along the path, relative to the start point.
+        images = workflow._read_images("neb.traj")
+        for image in images:
+            image.set_array("reference_positions", initial.arrays["reference_positions"])
+        tracks = [locate_cores(image, quadrupole) for image in images]
+        start = [core["x_A"] for core in tracks[0]]
+        for index, sign in enumerate(("plus", "minus")):
+            profile[f"core_{sign}_shift_A"] = [track[index]["x_A"] - start[index] for track in tracks]
+            profile[f"core_{sign}_width_A"] = [track[index]["width_A"] for track in tracks]
         profile.to_csv(workflow.path("barrier_profile.csv"), index=False)
         workflow.plot_barrier(compound=self.crystal.formula)
 
         line_length = quadrupole.line_length
         burgers = float(np.linalg.norm(geometry.burgers) * a0)
-        period = quadrupole.glide_distance
         barrier = float(profile["relative_energy_per_dislocation_eV"].max())
         peak_to_valley = barrier / line_length
         # Peierls stress from the steepest slope of the NEB profile: tau = max(dE/dx) / (b L).
         positions = profile["reaction_coordinate"].to_numpy() * period
         slope = np.gradient(profile["relative_energy_per_dislocation_eV"].to_numpy(), positions)
         tau_max_slope = float(np.abs(slope).max() / (burgers * line_length) * EV_PER_A3_TO_GPA)
+        travel = [float(profile[f"core_{sign}_shift_A"].iloc[-1]) for sign in ("plus", "minus")]
+        if any(not np.isfinite(t) or abs(t - period) > 0.5 * period for t in travel):
+            warnings.warn(
+                f"{dislocation}: the tracked cores moved {travel} A along the path instead of "
+                f"one period ({period:.3f} A); check the core tracking and the cell size.",
+                stacklevel=2,
+            )
+        interior = profile["relative_energy_per_dislocation_eV"].to_numpy()[1:-1]
+        if interior.size and interior.min() < -1e-3:
+            warnings.warn(
+                f"{dislocation}: an NEB image is {-interior.min() * 1000:.1f} meV per dislocation below the "
+                "end points, so the start point is not the lowest minimum; use a larger cell.",
+                stacklevel=2,
+            )
         return {
             "dislocation": dislocation,
             "character": geometry.character,
+            "layout": quadrupole.layout,
             "burgers_A": burgers,
             "peierls_period_A": period,
             "line_length_A": line_length,
+            "cell_length_A": float(quadrupole.cell_vectors[0, 0]),
+            "cell_height_A": float(quadrupole.cell_vectors[1, 1]),
             "n_atoms": len(initial),
-            "dipole_separation_A": quadrupole.separation,
+            "removed_atoms": len(initial.info.get("removed_atoms", [])),
+            "dipole_vector_A": quadrupole.dipole[:2].tolist(),
             "initial_partial_separation_A": quadrupole.partial_separation,
+            "core_offset_scan_eV": scan,
+            "dipole_excess_energy_eV": float(initial_energy - len(initial) * per_atom),
+            "core_offset_fraction": offset,
             "barrier_eV_per_dislocation": barrier,
             "E_P_peak_to_valley_eV_per_A": peak_to_valley,
             "E_P_amplitude_eV_per_A": 0.5 * peak_to_valley,
@@ -562,7 +641,8 @@ class B2Workflow:
             ),
             "tau_P_max_slope_GPa": tau_max_slope,
             "endpoint_energy_difference_eV": endpoint_difference,
-            "endpoint_max_atomic_shift_A": endpoint_shift,
+            "core_travel_A": travel,
+            "core_width_A": [float(profile[f"core_{s}_width_A"].iloc[0]) for s in ("plus", "minus")],
             "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
         }
 

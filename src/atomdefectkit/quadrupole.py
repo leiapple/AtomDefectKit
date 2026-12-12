@@ -1,18 +1,30 @@
 """Periodic dislocation quadrupoles for Peierls-barrier NEB in B2 crystals.
 
-A fully periodic cell holds a dislocation dipole: ``+b`` at ``c`` and ``-b`` at
-``c + (d, 0, 0)``, on the same glide plane, so the Volterra cut is a finite
-segment in the glide plane. The second cell vector is chosen so that the
-nearest ``-b`` images of each ``+b`` core sit at about 45 degrees, at
-``(h, -h)`` and ``(-h, h)``, which is the stable arrangement for an edge
-dipole; the same-plane partners are farther away (``d > sqrt(2) h``). The
-displacement field is the anisotropic (Stroh, atomman) solution summed over
-periodic images, and the cell vectors absorb the plastic shift and the
+A fully periodic cell holds a dislocation dipole, ``+b`` at ``c`` and ``-b`` at
+``c + d``. Two layouts are available:
+
+``"quadrupolar"`` (default)
+    The standard quadrupole (checkerboard): in-plane cell vectors
+    ``U1 = (Lx, 0)`` and ``U2`` close to ``(0, H)``, and ``d = (U1 + U2) / 2``,
+    so each ``-b`` sits at the centre of a cell of ``+b`` cores and the
+    nearest opposite partners are at ``(+-Lx/2, +-H/2)``. Each core is a
+    centre of inversion of all the others, so the image forces cancel, and
+    the two cores lie on different glide planes.
+``"same_plane"``
+    Both cores on one glide plane, ``d = (Lx / 2, 0)``. The cores attract each
+    other along the glide direction and are only held by the lattice friction,
+    so large cells can drift; kept for comparison and for split (partial) cores.
+
+The displacement field is the anisotropic (Stroh, atomman) solution summed over
+periodic images. Each Stroh field has its cut along ``-x``; for ``dy != 0`` the
+cuts are turned to run along ``d``, so each dipole's cut is the finite segment
+from ``+b`` to ``-b``. The cell vectors absorb the plastic shift and the
 conditionally convergent linear term.
 
-Gliding both cores by one Peierls period ``g`` changes only a thin band of the
-cut on each glide plane, so the initial and final cells have the same atoms and
-the same cell, as required for NEB.
+Gliding both cores by one Peierls period along ``x`` leaves ``d`` and the cell
+unchanged, so the initial and final cells have the same atoms and the same
+cell, as required for NEB. :func:`locate_cores` finds the cores of a relaxed
+structure from the disregistry across each glide plane.
 """
 
 from __future__ import annotations
@@ -160,6 +172,35 @@ class Quadrupole:
     stroh: object
     n_images: int
     partial_separation: float = 0.0
+    dipole: np.ndarray | None = None
+    layout: str = "same_plane"
+
+    def __post_init__(self):
+        if self.dipole is None:
+            self.dipole = np.array([self.separation, 0.0, 0.0])
+        self.dipole = np.asarray(self.dipole, dtype=float)
+        self._jump = None
+
+    @property
+    def core_positions(self) -> np.ndarray:
+        """Unrelaxed positions of the ``+b`` and ``-b`` cores (Angstrom)."""
+        return np.array([self.core, self.core + self.dipole])
+
+    def _cut_jump(self) -> np.ndarray:
+        """Displacement jump of one Stroh field across its cut (``-x`` ray)."""
+        if self._jump is None:
+            eps = 1e-6
+            points = np.array([[-1.0, eps, 0.0], [-1.0, -eps, 0.0]])
+            values = self.stroh.displacement(points)
+            self._jump = values[0] - values[1]
+        return self._jump
+
+    def _turn_cut(self, relative: np.ndarray) -> np.ndarray:
+        """Correction that moves a Stroh cut from ``-x`` to the direction of ``d``."""
+        phi = float(np.arctan2(self.dipole[1], self.dipole[0]))
+        theta = np.arctan2(relative[:, 1], relative[:, 0])
+        # Points at angles in (phi, pi] cross the turned cut: subtract one jump.
+        return -np.outer(theta > phi, self._cut_jump())
 
     @property
     def line_length(self) -> float:
@@ -169,7 +210,8 @@ class Quadrupole:
     def _field(self, positions, core):
         """Displacements of the dipole (+b at ``core``, -b at ``core + d``) and its images."""
         u1, u2 = self.cell_vectors[0], self.cell_vectors[1]
-        dipole = np.array([self.separation, 0.0, 0.0])
+        dipole = self.dipole
+        turned = abs(dipole[1]) > 1e-9
         displacement = np.zeros_like(positions)
         span = range(-self.n_images, self.n_images + 1)
         for n1, n2 in itertools.product(span, span):
@@ -188,6 +230,8 @@ class Quadrupole:
                 )
             else:
                 displacement += self.stroh.displacement(plus) - self.stroh.displacement(minus)
+                if turned:
+                    displacement += self._turn_cut(plus) - self._turn_cut(minus)
         return displacement
 
     def _cell_shift(self, core):
@@ -198,8 +242,9 @@ class Quadrupole:
         frac = rng.uniform(0.0, 1.0, size=(64, 2))
         samples = frac[:, :1] * u1 + frac[:, 1:] * u2
         samples[:, 2] = 0.0
-        distance_to_plane = np.abs(((samples[:, 1] - core[1]) + 0.5 * u2[1]) % u2[1] - 0.5 * u2[1])
-        samples = samples[distance_to_plane > 0.2 * abs(u2[1])]
+        spacing = abs(u2[1]) / (2.0 if abs(self.dipole[1]) > 1e-9 else 1.0)
+        distance_to_plane = np.abs(((samples[:, 1] - core[1]) + 0.5 * spacing) % spacing - 0.5 * spacing)
+        samples = samples[distance_to_plane > 0.2 * spacing]
         base = self._field(samples, core)
         shifts = []
         for vector in (u1, u2):
@@ -209,31 +254,257 @@ class Quadrupole:
         spread = max(np.ptp(delta, axis=0).max() for delta in shifts)
         return np.array([delta.mean(axis=0) for delta in shifts]), float(spread)
 
-    def configuration(self, glide_offset: float = 0.0) -> Atoms:
+    def configuration(self, glide_offset: float = 0.0, prune: bool = True) -> Atoms:
         """Return the quadrupole with both cores moved by ``glide_offset`` Angstrom along x.
 
         The cell absorbs the plastic shift of the cut; it is the same for every
-        offset, so configurations with different offsets can be NEB endpoints.
+        offset. In the quadrupolar layout an edge dipole has extra material
+        along its inclined cut; with ``prune`` the overlapping atoms are
+        removed (one per close pair). Bulk positions are kept in
+        ``atoms.arrays["reference_positions"]`` for :func:`locate_cores`.
+        Use :func:`translated_endpoint` to make an NEB end point.
         """
         core = self.core + np.array([glide_offset, 0.0, 0.0])
         shifts, spread = self._cell_shift(self.core)
         atoms = self.bulk.copy()
         positions = atoms.get_positions()
+        atoms.set_array("reference_positions", positions.copy())
         atoms.set_positions(positions + self._field(positions, core))
         cell = self.cell_vectors.copy()
         cell[0] += shifts[0]
         cell[1] += shifts[1]
         atoms.set_cell(cell, scale_atoms=False)
         atoms.wrap()
+        removed = _prune_overlaps(atoms, 0.6 * _nearest_neighbour_distance(self.bulk)) if prune else []
         atoms.info.update(
             {
                 "dislocation": self.geometry.name,
-                "core_positions": [core.tolist(), (core + np.array([self.separation, 0.0, 0.0])).tolist()],
+                "layout": self.layout,
+                "core_positions": [core.tolist(), (core + self.dipole).tolist()],
                 "glide_offset_A": float(glide_offset),
                 "image_sum_spread_A": spread,
+                "removed_atoms": removed,
             }
         )
         return atoms
+
+    def glide_translation(self) -> np.ndarray:
+        """Lattice translation (Angstrom, dislocation frame) that moves a core by one Peierls period."""
+        x, y, z = self.geometry.rotation()
+        vectors = _lattice_vectors(6)
+        along = vectors @ x
+        mask = np.isclose(vectors @ y, 0.0) & np.isclose(along, self.glide_distance / self.lattice_constant)
+        candidates = vectors[mask]
+        best = candidates[np.argmin(np.abs(candidates @ z))]
+        return np.array([best @ x, 0.0, best @ z]) * self.lattice_constant
+
+
+def _nearest_neighbour_distance(atoms: Atoms) -> float:
+    from ase.neighborlist import neighbor_list
+
+    distances = neighbor_list("d", atoms, 4.0)
+    return float(distances.min())
+
+
+def _prune_overlaps(atoms: Atoms, cutoff: float) -> list[str]:
+    """Remove atoms closer than ``cutoff`` to another; return the removed symbols.
+
+    The most crowded atom goes first. When that would remove more of one
+    species than of another, its closest overlapping partner of the
+    under-removed species goes instead, so the composition stays as close to
+    the bulk one as the overlaps allow.
+    """
+    from ase.neighborlist import neighbor_list
+
+    removed: list[str] = []
+    species = sorted(set(atoms.get_chemical_symbols()))
+    while True:
+        first, second, distance = neighbor_list("ijd", atoms, cutoff)
+        if len(first) == 0:
+            return removed
+        crowded = int(np.argmax(np.bincount(first, minlength=len(atoms))))
+        symbol = atoms[crowded].symbol
+        counts = {name: removed.count(name) for name in species}
+        if counts[symbol] > min(counts.values()):
+            partners = [
+                (d, j) for i, j, d in zip(first, second, distance, strict=True)
+                if i == crowded and atoms[j].symbol != symbol and counts[atoms[j].symbol] == min(counts.values())
+            ]
+            if partners:
+                crowded = int(min(partners)[1])
+        removed.append(atoms[crowded].symbol)
+        del atoms[crowded]
+
+
+def translated_endpoint(atoms: Atoms, translation, max_distance: float | None = None) -> Atoms:
+    """Return ``atoms`` translated by a lattice vector, with atoms relabelled for NEB.
+
+    Translating the whole periodic structure by a lattice translation that is
+    one Peierls period along the glide direction gives the same structure with
+    every core one period further. Each atom of the result takes the position
+    of the translated atom of the same species nearest to its own position
+    (a minimum-distance one-to-one matching), so far from the cores atoms do
+    not move and near the cores they move by a fraction of ``b``. The energy
+    of the result equals that of ``atoms``.
+
+    Args:
+        atoms: Relaxed start point.
+        translation: Translation vector in Angstrom.
+        max_distance: Largest allowed matching distance; defaults to 1.5
+            times the translation length.
+
+    Returns:
+        ase.Atoms: End point with the same atoms, order and cell.
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    translation = np.asarray(translation, dtype=float)
+    limit = 1.5 * float(np.linalg.norm(translation)) if max_distance is None else float(max_distance)
+    moved = atoms.copy()
+    moved.positions = moved.positions + translation
+    moved.wrap()
+    combined = atoms.copy() + moved
+    combined.calc = None
+    from ase.neighborlist import neighbor_list
+
+    n = len(atoms)
+    i, j, d = neighbor_list("ijd", combined, limit)
+    keep = (i < n) & (j >= n)
+    i, j, d = i[keep], j[keep] - n, d[keep]
+    numbers = atoms.numbers
+    same = numbers[i] == numbers[j]
+    i, j, d = i[same], j[same], d[same]
+    nearest = np.full(n, -1)
+    best = np.full(n, np.inf)
+    for a, b, dist in zip(i, j, d, strict=True):
+        if dist < best[a]:
+            best[a], nearest[a] = dist, b
+    order = nearest.copy()
+    taken = np.bincount(nearest[nearest >= 0], minlength=n)
+    conflicted = np.where((nearest < 0) | (taken[np.maximum(nearest, 0)] != 1))[0]
+    if conflicted.size:
+        # Resolve clashes with an optimal assignment among the clashing atoms.
+        free_targets = np.setdiff1d(np.arange(n), order[np.setdiff1d(np.arange(n), conflicted)])
+        pair_cost = {(a, b): dist for a, b, dist in zip(i, j, d, strict=True)}
+        cost = np.full((conflicted.size, free_targets.size), 1e6)
+        for row, a in enumerate(conflicted):
+            for col, b in enumerate(free_targets):
+                cost[row, col] = pair_cost.get((a, b), 1e6)
+        rows, cols = linear_sum_assignment(cost)
+        if np.any(cost[rows, cols] >= 1e6):
+            raise RuntimeError("Could not match the translated atoms; increase max_distance.")
+        order[conflicted[rows]] = free_targets[cols]
+    result = atoms.copy()
+    target = moved.positions[order]
+    # Keep each atom in the periodic image nearest to its start position.
+    from ase.geometry import find_mic
+
+    delta, _ = find_mic(target - atoms.positions, atoms.cell, pbc=True)
+    result.positions = atoms.positions + delta
+    if "reference_positions" in atoms.arrays:
+        result.set_array("reference_positions", atoms.arrays["reference_positions"].copy())
+    result.info["glide_translation_A"] = translation.tolist()
+    return result
+
+
+def _core_from_profile(x_rel, disregistry, b_length, start) -> dict:
+    """Core position from a disregistry profile.
+
+    Pairs whose disregistry (mod b) is near b/2 are weighted by a Gaussian in
+    the distance from b/2; the core is their weighted mean x within a quarter
+    cell of the unrelaxed site. The width is the x range of pairs within b/4.
+    """
+    phase = np.mod(disregistry, b_length)
+    offset = np.abs(phase - 0.5 * b_length)
+    window = np.abs(x_rel) < 0.25 * (np.ptp(x_rel) + 1e-9)
+    weight = np.exp(-((offset / (0.25 * b_length)) ** 2)) * window
+    if weight.sum() < 1e-6:
+        return {"x_A": float("nan"), "width_A": float("nan"), "n_pairs": len(x_rel)}
+    x_core = float(np.sum(weight * x_rel) / weight.sum())
+    inside = window & (offset < 0.25 * b_length)
+    width = float(np.ptp(x_rel[inside])) if inside.any() else 0.0
+    return {"x_A": float(start + x_core), "width_A": width, "n_pairs": len(x_rel)}
+
+
+def locate_cores(atoms: Atoms, quadrupole: Quadrupole) -> list[dict]:
+    """Find each core of a (relaxed) quadrupole structure from the slip disregistry.
+
+    For the glide plane of each core, atoms just above and just below the
+    plane are paired by their bulk positions, and the disregistry
+    ``(u_above - u_below) . b`` is taken modulo ``|b|``. The core is where it
+    passes ``|b| / 2``: the mean x of the pairs near that value, weighted by
+    how close they are, within a quarter cell of the unrelaxed site. The
+    width is the x range of pairs within ``|b| / 4`` of ``|b| / 2``, which
+    grows when the core spreads or splits. Unrelaxed (Volterra) cores are
+    narrower than an atomic spacing, so expect about half a spacing of error
+    there; use it to follow core motion between relaxed structures.
+
+    Args:
+        atoms: Structure from :meth:`Quadrupole.configuration`, relaxed or not;
+            it needs ``arrays["reference_positions"]``.
+        quadrupole: The quadrupole it was built from.
+
+    Returns:
+        list[dict]: For the ``+b`` and ``-b`` cores, ``x_A`` (core position
+        along x), ``width_A`` and ``n_pairs``.
+    """
+    from ase.geometry import find_mic
+    from scipy.spatial import cKDTree
+
+    reference = atoms.arrays["reference_positions"]
+    displacement, _ = find_mic(atoms.positions - reference, atoms.cell, pbc=True)
+    burgers = np.asarray(quadrupole.stroh.burgers, dtype=float)
+    b_length = float(np.linalg.norm(burgers))
+    direction = burgers / b_length
+    length_x = float(quadrupole.cell_vectors[0, 0])
+    length_z = float(quadrupole.cell_vectors[2, 2])
+    height = float(quadrupole.cell_vectors[1, 1])
+    planes = np.unique(np.round(np.mod(reference[:, 1], height), 3))
+    results = []
+    for core in quadrupole.core_positions:
+        plane_y = float(np.mod(core[1], height))
+        above_y = planes[planes > plane_y].min(initial=planes.min() + height)
+        below_y = planes[planes < plane_y].max(initial=planes.max() - height)
+        ref_y = np.mod(reference[:, 1], height)
+        above = np.where(np.isclose(ref_y, np.mod(above_y, height), atol=1e-2))[0]
+        below = np.where(np.isclose(ref_y, np.mod(below_y, height), atol=1e-2))[0]
+        # Compare above/below in the frame where the plane is straight: x minus the U2 tilt.
+        tilt = quadrupole.cell_vectors[1, 0] / height
+
+        def flat(index, y, tilt=tilt):
+            xz = np.column_stack(
+                [np.mod(reference[index, 0] - tilt * (reference[index, 1] - y), length_x),
+                 np.mod(reference[index, 2], length_z)]
+            )
+            return xz
+
+        upper = flat(above, plane_y)
+        lower = flat(below, plane_y)
+        tree = cKDTree(np.mod(lower, [length_x, length_z]), boxsize=[length_x, length_z])
+        _, nearest = tree.query(np.mod(upper, [length_x, length_z]))
+        disregistry = (displacement[above] - displacement[below[nearest]]) @ direction
+        start = float(np.mod(core[0] - tilt * (core[1] - plane_y), length_x))
+        x_rel = np.mod(upper[:, 0] - start + 0.5 * length_x, length_x) - 0.5 * length_x
+        results.append(_core_from_profile(x_rel, disregistry, b_length, start))
+    return results
+
+
+def _overlapping_dipole(bulk, geometry, a0, cij, cell_vectors, core, dipole, n_images):
+    from ase.neighborlist import neighbor_list
+
+    rotation = geometry.rotation()
+    if np.isclose(np.asarray(geometry.burgers, dtype=float) @ rotation[0], 0.0):
+        return dipole
+    cutoff = 0.6 * _nearest_neighbour_distance(bulk)
+    counts = []
+    for sign in (1.0, -1.0):
+        trial = Quadrupole(
+            geometry=geometry, lattice_constant=a0, bulk=bulk, cell_vectors=cell_vectors, core=core,
+            separation=0.0, glide_distance=0.0, stroh=_stroh(geometry, a0, cij), n_images=n_images,
+            dipole=sign * dipole, layout="quadrupolar",
+        )
+        counts.append(len(neighbor_list("i", trial.configuration(0.0, prune=False), cutoff)))
+    return dipole if counts[0] >= counts[1] else -dipole
 
 
 def build_quadrupole_cell(
@@ -243,9 +514,10 @@ def build_quadrupole_cell(
     *,
     n_glide: int = 6,
     line_repeats: int = 1,
-    height_ratio: float = 0.5,
+    height_ratio: float | None = None,
     n_images: int = 8,
     partial_separation: float = 0.0,
+    layout: str = "quadrupolar",
 ) -> Quadrupole:
     """Build the oriented periodic cell of a dislocation quadrupole.
 
@@ -253,18 +525,31 @@ def build_quadrupole_cell(
         bulk: Conventional cubic cell (two-atom B2 cell) at the lattice constant.
         geometry: Dislocation orientation and core site.
         cij: 6x6 elastic constants in GPa (Voigt, cubic frame).
-        n_glide: Minimum dipole separation ``d`` in glide periods; ``d`` is
-            rounded up to half a whole number of lattice periods along x.
+        n_glide: Half the cell length ``Lx`` in glide periods, rounded up to
+            whole lattice periods along x. For ``"same_plane"`` this is the
+            dipole separation.
         line_repeats: Lattice periods along the line.
-        height_ratio: Target ``h / d`` for the out-of-plane image offset.
+        height_ratio: Cell height over ``Lx``. Defaults to 1.0 for
+            ``"quadrupolar"`` (square cell, nearest opposite partners at 45
+            degrees) and to 0.25 for ``"same_plane"`` (the out-of-plane image
+            offset ``h = d / 2``).
         n_images: Periodic images summed in each in-plane direction.
         partial_separation: If positive, split each dislocation into two b/2
             partials this far apart (Angstrom, rounded to whole Peierls
             periods), bounding an APB ribbon; for the a<111> dislocations.
+            Only with ``layout="same_plane"``.
+        layout: ``"quadrupolar"`` (cores on different glide planes, image
+            forces cancel by symmetry) or ``"same_plane"``.
 
     Returns:
         Quadrupole: Use :meth:`Quadrupole.configuration` to get atoms.
     """
+    if layout not in ("quadrupolar", "same_plane"):
+        raise ValueError("layout must be 'quadrupolar' or 'same_plane'.")
+    if layout == "quadrupolar" and partial_separation > 0.0:
+        raise ValueError("Split (partial) cores need layout='same_plane'.")
+    if height_ratio is None:
+        height_ratio = 1.0 if layout == "quadrupolar" else 0.25
     a0 = float(bulk.cell[0, 0])
     rotation = geometry.rotation()
     x_axis, _, z_axis = (np.asarray(v, dtype=int) for v in geometry.axes)
@@ -283,8 +568,18 @@ def build_quadrupole_cell(
     y_step = min(
         abs(t @ rotation[1]) for t in _lattice_vectors(4) if abs(t @ rotation[1]) > 1e-9
     ) * a0
-    height = max(1, round(height_ratio * separation / y_step)) * y_step
-    u2_int = _choose_second_vector(rotation, (separation - height) / a0, height / a0)
+    length = 2.0 * separation
+    if layout == "same_plane":
+        height = max(1, round(2.0 * height_ratio * separation / y_step)) * y_step
+        u2_int = _choose_second_vector(rotation, (separation - height) / a0, height / a0)
+        dipole = np.array([separation, 0.0, 0.0])
+    else:
+        # U2 = 2 v with v a lattice vector near (0, H / 2), so d = (U1 + U2) / 2
+        # = U1 / 2 + v is a lattice vector: the -b core site is equivalent.
+        half_height = max(1, round(0.5 * height_ratio * length / y_step)) * y_step
+        v_int = _choose_second_vector(rotation, 0.0, half_height / a0)
+        u2_int = 2 * v_int
+        dipole = None
 
     z_period_vector = _period_along(z_axis)
     u3_int = line_repeats * z_period_vector
@@ -303,6 +598,14 @@ def build_quadrupole_cell(
 
     # The core may sit anywhere in the periodic cell; keep it on its site.
     core = np.asarray(geometry.core, dtype=float) * a0
+    if dipole is None:
+        dipole = 0.5 * (cell_vectors[0] + cell_vectors[1])
+        dipole[2] = 0.0
+        # -d and +d give the same dislocations (2d is a cell vector) but cuts
+        # in opposite directions. For an edge component the inclined cut
+        # either overlaps atoms (removed by pruning) or opens a gap; keep the
+        # sign that overlaps. With no edge component both are equivalent.
+        dipole = _overlapping_dipole(lab, geometry, a0, cij, cell_vectors, core, dipole, n_images)
 
     return Quadrupole(
         geometry=geometry,
@@ -315,6 +618,8 @@ def build_quadrupole_cell(
         stroh=_stroh(geometry, a0, cij, 0.5 if partial_separation > 0.0 else 1.0),
         n_images=n_images,
         partial_separation=float(np.round(partial_separation / glide) * glide) if partial_separation > 0 else 0.0,
+        dipole=dipole,
+        layout=layout,
     )
 
 
@@ -324,4 +629,6 @@ __all__ = [
     "QuadrupoleGeometry",
     "build_quadrupole_cell",
     "glide_period",
+    "locate_cores",
+    "translated_endpoint",
 ]
