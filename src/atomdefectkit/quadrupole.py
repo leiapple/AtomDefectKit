@@ -278,13 +278,53 @@ class Quadrupole:
         volume_per_atom = self.bulk.get_volume() / len(self.bulk)
         return round(area * self.line_length / volume_per_atom)
 
+    def _band_mask(self, reference: np.ndarray, core: np.ndarray, side: float) -> np.ndarray:
+        """Atoms whose bulk positions lie in the band ``c + s d + t side J``, 0 <= s, t < 1."""
+        jump = self._cut_jump()[:2]
+        basis = np.column_stack([self.dipole[:2], side * jump])
+        if abs(np.linalg.det(basis)) < 1e-9:
+            return np.zeros(len(reference), dtype=bool)
+        u1, u2 = self.cell_vectors[0, :2], self.cell_vectors[1, :2]
+        centre = core[:2] + 0.5 * self.dipole[:2] + 0.5 * side * jump
+        relative = reference[:, :2] - centre
+        # Nearest periodic image of each atom to the band centre.
+        frac = np.linalg.solve(np.column_stack([u1, u2]), relative.T).T
+        relative = relative - np.round(frac) @ np.array([u1, u2])
+        coefficients = np.linalg.solve(basis, (relative + 0.5 * self.dipole[:2] + 0.5 * side * jump).T).T
+        return np.all((coefficients >= 0.0) & (coefficients < 1.0), axis=1)
+
+    def _remove_cut_band(self, atoms: Atoms, core: np.ndarray) -> list[str]:
+        """Remove the extra material of an inclined cut: the band of atoms one ``b`` wide along it.
+
+        The band on the side of the cut where atoms overlap is chosen (fewest
+        close pairs afterwards). Screw dipoles have no extra material.
+        """
+        from ase.neighborlist import neighbor_list
+
+        jump = self._cut_jump()
+        if abs(jump[0] * self.dipole[1] - jump[1] * self.dipole[0]) < 1e-9:
+            return []
+        cutoff = 0.6 * _nearest_neighbour_distance(self.bulk)
+        reference = atoms.arrays["reference_positions"]
+        best = None
+        for side, shift in ((1.0, 0.0), (-1.0, 0.0), (1.0, -0.5)):
+            mask = self._band_mask(reference, core - shift * np.append(jump[:2], 0.0), side)
+            trial = atoms[~mask]
+            close = len(neighbor_list("i", trial, cutoff))
+            if best is None or close < best[0]:
+                best = (close, mask)
+        mask = best[1]
+        removed = [atoms[i].symbol for i in np.where(mask)[0]]
+        del atoms[np.where(mask)[0].tolist()]
+        return removed
+
     def configuration(self, glide_offset: float = 0.0, prune: bool = True) -> Atoms:
         """Return the quadrupole with both cores moved by ``glide_offset`` Angstrom along x.
 
         The cell absorbs the plastic shift of the cut; it is the same for every
         offset. In the quadrupolar layout an edge dipole has extra material
-        along its inclined cut; with ``prune`` the overlapping atoms are
-        removed (one per close pair). Bulk positions are kept in
+        along its inclined cut; with ``prune`` the band of atoms one ``b``
+        wide along the cut is removed. Bulk positions are kept in
         ``atoms.arrays["reference_positions"]`` for :func:`locate_cores`.
         Use :func:`translated_endpoint` to make an NEB end point.
         """
@@ -306,10 +346,7 @@ class Quadrupole:
         cell[1] += exact[1]
         atoms.set_cell(cell, scale_atoms=False)
         atoms.wrap()
-        removed = (
-            _prune_overlaps(atoms, 0.6 * _nearest_neighbour_distance(self.bulk), self.extra_atoms())
-            if prune else []
-        )
+        removed = self._remove_cut_band(atoms, core) if prune else []
         atoms.info.update(
             {
                 "dislocation": self.geometry.name,
