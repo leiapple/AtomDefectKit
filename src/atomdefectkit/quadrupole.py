@@ -270,6 +270,14 @@ class Quadrupole:
             exact = -exact
         return exact
 
+    def extra_atoms(self) -> int:
+        """Atoms in the material the inclined cut adds: ``|J x d| L / Omega``."""
+        jump = self._cut_jump()
+        d = self.dipole
+        area = abs(jump[0] * d[1] - jump[1] * d[0])
+        volume_per_atom = self.bulk.get_volume() / len(self.bulk)
+        return int(round(area * self.line_length / volume_per_atom))
+
     def configuration(self, glide_offset: float = 0.0, prune: bool = True) -> Atoms:
         """Return the quadrupole with both cores moved by ``glide_offset`` Angstrom along x.
 
@@ -298,7 +306,10 @@ class Quadrupole:
         cell[1] += exact[1]
         atoms.set_cell(cell, scale_atoms=False)
         atoms.wrap()
-        removed = _prune_overlaps(atoms, 0.6 * _nearest_neighbour_distance(self.bulk)) if prune else []
+        removed = (
+            _prune_overlaps(atoms, 0.6 * _nearest_neighbour_distance(self.bulk), self.extra_atoms())
+            if prune else []
+        )
         atoms.info.update(
             {
                 "dislocation": self.geometry.name,
@@ -330,10 +341,11 @@ def _nearest_neighbour_distance(atoms: Atoms) -> float:
     return float(distances.min())
 
 
-def _prune_overlaps(atoms: Atoms, cutoff: float) -> list[str]:
+def _prune_overlaps(atoms: Atoms, cutoff: float, limit: int | None = None) -> list[str]:
     """Remove atoms closer than ``cutoff`` to another; return the removed symbols.
 
-    The most crowded atom goes first. When that would remove more of one
+    At most ``limit`` atoms go (the extra material of the cut); the most
+    crowded atom goes first. When that would remove more of one
     species than of another, its closest overlapping partner of the
     under-removed species goes instead, so the composition stays as close to
     the bulk one as the overlaps allow.
@@ -342,7 +354,7 @@ def _prune_overlaps(atoms: Atoms, cutoff: float) -> list[str]:
 
     removed: list[str] = []
     species = sorted(set(atoms.get_chemical_symbols()))
-    while True:
+    while limit is None or len(removed) < limit:
         first, second, distance = neighbor_list("ijd", atoms, cutoff)
         if len(first) == 0:
             return removed
@@ -358,6 +370,7 @@ def _prune_overlaps(atoms: Atoms, cutoff: float) -> list[str]:
                 crowded = int(min(partners)[1])
         removed.append(atoms[crowded].symbol)
         del atoms[crowded]
+    return removed
 
 
 def translated_endpoint(atoms: Atoms, translation, max_distance: float | None = None) -> Atoms:

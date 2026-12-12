@@ -566,6 +566,13 @@ class B2Workflow:
 
         # 3. End point: the same minimum, one Peierls period further.
         final = translated_endpoint(initial, quadrupole.glide_translation())
+        endpoint_shift = float(np.linalg.norm(final.positions - initial.positions, axis=1).max())
+        if endpoint_shift > 0.75 * float(np.linalg.norm(geometry.burgers) * a0):
+            warnings.warn(
+                f"{dislocation}: one atom moves {endpoint_shift:.2f} A between the end points, more than "
+                "3/4 b; the path may include an atom hop rather than glide.",
+                stacklevel=2,
+            )
         final.calc = self.calculator
         endpoint_difference = float(final.get_potential_energy() - initial_energy)
         initial.write(output_dir / "initial.extxyz")
@@ -641,6 +648,7 @@ class B2Workflow:
             ),
             "tau_P_max_slope_GPa": tau_max_slope,
             "endpoint_energy_difference_eV": endpoint_difference,
+            "endpoint_max_atomic_shift_A": endpoint_shift,
             "core_travel_A": travel,
             "core_width_A": [float(profile[f"core_{s}_width_A"].iloc[0]) for s in ("plus", "minus")],
             "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
