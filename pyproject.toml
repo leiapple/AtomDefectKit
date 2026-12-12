@@ -50,6 +50,7 @@ fairchem = ["fairchem-core>=2.3,<3.0", "pandas>=2.2.3"]
 mace = ["mace-torch", "cuequivariance", "cuequivariance-torch", "pandas>=2.2.3"]
 mattersim = ["mattersim", "pandas>=2.2.3"]
 7net = ["sevenn", "pandas>=2.2.3"]
+nep = ["calorine>=4.1", "pandas>=2.2.3"]
 nequip = ["nequip", "pandas>=2.2.3"]
 nequix = ["nequix", "pandas>=2.2.3"]
 upet = ["upet", "pandas>=2.2.3"]
@@ -84,6 +85,7 @@ conflicts = [
         { extra = "grace" },
         { extra = "mace" },
         { extra = "mattersim" },
+        { extra = "nep" },
         { extra = "nequip" },
         { extra = "nequix" },
         { extra = "pace" },

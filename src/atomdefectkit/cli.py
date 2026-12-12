@@ -58,6 +58,11 @@ MODEL_PRESETS = {
         "params": {"model_task": "omat", "model_size": "s", "model_version": "latest"},
         "label": "UPET-OMAT-S",
     },
+    "nep": {
+        "params": {"model_name": "nep89"},
+        "device": "cpu",
+        "label": "NEP89",
+    },
     "pace": {
         "params": {},
         "label": "ACE",
