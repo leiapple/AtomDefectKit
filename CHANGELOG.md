@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### B2 foundation-model workflow
+
+- `gamma_surface.GammaSurfaceWorkflow` and `results.GammaSurface`: 2D gamma
+  surfaces with the tilt-cell method; `plotting.plot_gamma_surface`.
+- `B2Workflow.calculate_gamma_surface`, `calculate_gamma_paths`,
+  `calculate_apb_energy` and `calculate_peierls_barrier`; `b2.cubic_elastic_summary`.
+- `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
+  dislocations, used for fixed-cell NEB Peierls barriers.
+- `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+
 Cleanup from the redundancy, naming and documentation review (Part A). Old
 argument names still work for now and raise a `DeprecationWarning`; removed
 aliases and helpers are listed below with their replacements.

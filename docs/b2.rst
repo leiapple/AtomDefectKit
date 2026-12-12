@@ -153,3 +153,62 @@ paper's core radii (6, 14, 19, 8 A), against 0.80, 1.30, 2.65 and 0.90 eV/A
 in Table 2. The a[-111] edge splits into two partials on relaxation, and the
 a[-111] screw started as two partials recombines into a spread core, as in
 Fig. 4.
+
+
+Foundation-model workflow (La Rosa et al. 2025 methods)
+-------------------------------------------------------
+
+``scripts/run_b2_foundation.py`` runs, for each compound, the bulk and
+fault properties with the methods of La Rosa et al., Acta Mater. 301 (2025)
+121561, and writes ``<output>/<formula>/summary.json``:
+
+* a0 and cubic C11, C12, C44 with the Zener ratio ``A = 2 C44 / (C11 - C12)``
+  (``cubic_elastic_summary``), as in the paper's Table 1;
+* the (110) gamma surface with Vitek's tilt-cell method
+  (:class:`atomdefectkit.gamma_surface.GammaSurfaceWorkflow`): a fully periodic
+  cell of 40 (110) planes, the fault made by adding ``u a[001] + v a[1-10]``
+  to the third cell vector, atoms relaxed along the normal only (Appendix
+  A.1). ``B2Workflow.calculate_gamma_surface`` writes
+  ``gamma_surface/b2_gamma_surface.csv`` and a contour plot; the mirror
+  symmetries of (110) are used to compute one quarter of the grid;
+* the [001], [1-10] and [1-11] gamma paths of Fig. 2
+  (``calculate_gamma_paths``) and the 1/2<111> APB energy
+  (``calculate_apb_energy``, the surface at ``u = v = 1/2``);
+* Peierls barriers from NEB in a periodic quadrupole
+  (``calculate_peierls_barrier``, :mod:`atomdefectkit.quadrupole`).
+
+With EAM09 for NiAl (``tests/data/NiAl_Mishin2009.eam.alloy``) the tilt-cell
+APB energy is 694 mJ/m squared, against 690 in the paper; the [001] path has a
+single maximum and the APB is a local minimum of the [1-11] path, as in Fig. 2c.
+
+.. code-block:: bash
+
+   uv run --extra grace python scripts/run_b2_foundation.py --material NiAl,CoTi,FeAl \
+       --model grace --model-param model_name=GRACE-2L-OMAT --device cuda
+
+The paper obtains Peierls stresses directly from a periodic array of
+dislocations under applied shear (Appendix A.3); it does not compute Peierls
+barriers. The barrier here feeds the Peierls-Nabarro estimate
+``tau_P = 2 pi E_P / b^2``.
+
+The quadrupole cell holds a ``+b``/``-b`` dipole on one glide plane, with the
+Volterra cut between them, and a second cell vector chosen so that the nearest
+opposite images sit at about 45 degrees (the stable arrangement for an edge
+dipole). The displacement field is the anisotropic Stroh solution summed over
+periodic images; the cell vectors absorb the plastic shift. Both cores glide by
+the Peierls period ``lambda``, the shortest B2 lattice translation along the
+glide direction: ``a`` for the a[001] edge, ``a sqrt(2)`` for the a[001] screw
+(twice the BCC value, because of the ordering), ``a / sqrt(3)`` for the
+a[-111] edge and ``a sqrt(6) / 3`` for the a[-111] screw. The endpoints are
+relaxed at fixed cell and the NEB runs at fixed cell.
+
+The result reports, per dislocation and unit length, the peak-to-valley
+barrier ``E_P_peak_to_valley_eV_per_A`` and the sinusoidal amplitude
+``E_P_amplitude_eV_per_A`` (half of it), ``b``, ``lambda`` and
+``tau_P = 2 pi E_amp / (b lambda)``. Lorenzo's ``2 pi E_P / b^2`` assumes
+``lambda = b`` and ``E_P`` the amplitude; check both when ``lambda != b``.
+
+Current limits: the a[-111] edge can relax back to the same structure at both
+endpoints in small cells (its Peierls stress is very low; the result then
+carries a warning and ``endpoint_max_atomic_shift_A`` near zero), and the
+a[-111] screw barrier from small cells has not been validated.
