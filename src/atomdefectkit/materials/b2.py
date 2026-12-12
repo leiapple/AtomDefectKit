@@ -44,6 +44,23 @@ B2_STACKING_FAULTS = {
     "{1-10}<111>": SlipSystem(plane=(1, -1, 0), direction=(1, 1, 1), translation_fraction=1.0, name="{1-10}<111>"),
 }
 
+#: (110) gamma surface of La Rosa et al. (2025), Appendix A.1 and Fig. A.9:
+#: in-plane periods a[001] and a[1-10], 40 layers in a tilt cell.
+B2_GAMMA_SURFACE_PLANE = (1, 1, 0)
+B2_GAMMA_SURFACE_VECTORS = ((0, 0, 1), (1, -1, 0))
+
+#: Gamma paths of La Rosa et al. (2025), Fig. 2, as fractional end points
+#: ``(u, v)`` of ``u * a[001] + v * a[1-10]``. The 1/2[1-11] APB sits at the
+#: middle of the ``[1-11]`` path.
+B2_GAMMA_PATHS = {
+    "[001]": (1.0, 0.0),
+    "[1-10]": (0.0, 1.0),
+    "[1-11]": (1.0, 1.0),
+}
+
+#: Fractional position of the 1/2<111> APB on the (110) gamma surface.
+B2_APB_POSITION = (0.5, 0.5)
+
 _SOURCE = "La Rosa et al., Acta Mater. 301 (2025) 121561, Fig. 3 and Table A.7"
 
 #: The four (110) dislocations of La Rosa et al. 2025 (Fig. 3): a[001] and

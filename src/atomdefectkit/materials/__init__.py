@@ -17,8 +17,12 @@ from ase.formula import Formula
 
 from atomdefectkit.materials.b2 import (
     B2,
+    B2_APB_POSITION,
     B2_COMPOUNDS,
     B2_DISLOCATIONS,
+    B2_GAMMA_PATHS,
+    B2_GAMMA_SURFACE_PLANE,
+    B2_GAMMA_SURFACE_VECTORS,
     B2_STACKING_FAULTS,
     LA_ROSA_2025_MOBILE_RADIUS_NM,
     LA_ROSA_2025_MONOPOLE_CELLS,
@@ -56,8 +60,12 @@ from atomdefectkit.materials.bcc import (
 
 __all__ = [
     "B2",
+    "B2_APB_POSITION",
     "B2_COMPOUNDS",
     "B2_DISLOCATIONS",
+    "B2_GAMMA_PATHS",
+    "B2_GAMMA_SURFACE_PLANE",
+    "B2_GAMMA_SURFACE_VECTORS",
     "B2_STACKING_FAULTS",
     "BCC",
     "BCC_INITIAL_A0",

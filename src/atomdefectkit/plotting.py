@@ -252,6 +252,36 @@ def plot_stacking_fault(curves, save_path, title="Stacking-Fault Curve") -> str:
     return _plot_curves(data, "Reaction Coordinate", "Energy (mJ/m²)", title, save_path)
 
 
+def plot_gamma_surface(surface, save_path, title="Gamma surface", levels=20, marks=None) -> str:
+    """Draw a :class:`~atomdefectkit.results.GammaSurface` as a filled contour map in mJ/m^2.
+
+    Args:
+        surface: Gamma surface with energies in J/m^2.
+        save_path: Output figure path.
+        title: Figure title.
+        levels: Number of contour levels.
+        marks: Optional ``{label: (u, v)}`` points to annotate, e.g. the APB.
+    """
+    x, y = surface.cartesian_grid()
+    fig, ax = plt.subplots(figsize=(5.5, 4.5))
+    filled = ax.contourf(x, y, surface.energies * J_TO_MJ, levels=levels, cmap="viridis")
+    fig.colorbar(filled, ax=ax, label="Energy (mJ/m²)")
+    for label, (u, v) in (marks or {}).items():
+        point = u * surface.vectors[0] + v * surface.vectors[1]
+        ax.plot(point[0], point[1], "w+", markersize=10)
+        ax.annotate(label, point[:2], color="white", xytext=(4, 4), textcoords="offset points")
+    if surface.directions is not None:
+        d1, d2 = ("[" + "".join(str(c) for c in d) + "]" for d in surface.directions)
+        ax.set_xlabel(f"{d1} (Å)")
+        ax.set_ylabel(f"{d2} (Å)")
+    else:
+        ax.set_xlabel("x (Å)")
+        ax.set_ylabel("y (Å)")
+    ax.set_aspect("equal")
+    ax.set_title(title, fontsize=12)
+    return _save(fig, save_path)
+
+
 def plot_traction_separation(curves, save_path, title="Traction-Separation Curve") -> str:
     """Plot traction-separation curves.
 

@@ -13,9 +13,19 @@ from ase.data import atomic_numbers
 
 from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
-from atomdefectkit.materials import B2, Material, SlipSystem
+from atomdefectkit.gamma_surface import DEFAULT_GRID, GammaSurfaceWorkflow, mirror_symmetry
+from atomdefectkit.gamma_surface import DEFAULT_N_LAYERS as TILT_N_LAYERS
+from atomdefectkit.materials import (
+    B2,
+    B2_APB_POSITION,
+    B2_GAMMA_PATHS,
+    B2_GAMMA_SURFACE_PLANE,
+    B2_GAMMA_SURFACE_VECTORS,
+    Material,
+    SlipSystem,
+)
 from atomdefectkit.neb import DEFAULT_MODEL_LABEL, DEFAULT_N_IMAGES, PeierlsBarrier
-from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve
+from atomdefectkit.results import GammaSurface, PeierlsBarrierResult, StackingFaultCurve
 from atomdefectkit.stacking_fault import DEFAULT_MAX_STEPS, DEFAULT_N_LAYERS, DEFAULT_N_POINTS
 from atomdefectkit.units import EV_PER_A3_TO_GPA
 from atomdefectkit.utils.deprecation import renamed_kwargs
@@ -101,6 +111,16 @@ def estimate_sinusoidal_peierls_stress(
         2.0 * np.pi * amplitude_per_length / (burgers_angstrom * period)
     )
     return float(stress_ev_per_angstrom3 * EV_PER_A3_TO_GPA)
+
+
+def cubic_elastic_summary(cij) -> dict:
+    """Return C11, C12, C44 (GPa) and the Zener ratio ``A = 2 C44 / (C11 - C12)``.
+
+    These are the bulk quantities of La Rosa et al. (2025), Table 1.
+    """
+    cij = np.asarray(cij, dtype=float)
+    c11, c12, c44 = float(cij[0, 0]), float(cij[0, 1]), float(cij[3, 3])
+    return {"C11_GPa": c11, "C12_GPa": c12, "C44_GPa": c44, "zener_ratio": 2.0 * c44 / (c11 - c12)}
 
 
 class B2PeierlsBarrier(PeierlsBarrier):
@@ -312,6 +332,116 @@ class B2Workflow:
         }
         self.plot_gamma_lines(results)
         return results
+
+    def create_gamma_surface_workflow(
+        self,
+        *,
+        lattice_constant: float | None = None,
+        plane: Sequence[int] = B2_GAMMA_SURFACE_PLANE,
+        vectors: Sequence[Sequence[int]] = B2_GAMMA_SURFACE_VECTORS,
+        n_layers: int = TILT_N_LAYERS,
+        label: str | None = None,
+    ) -> GammaSurfaceWorkflow:
+        """Build the (110) tilt cell of La Rosa et al. (2025), Appendix A.1.
+
+        Args:
+            lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
+            plane: Slip plane; (110) by default.
+            vectors: In-plane periods ``a1, a2``; a[001] and a[1-10] by default.
+            n_layers: Minimum number of planes in the periodic cell (40 in the paper).
+            label: Result label.
+        """
+        a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
+        bulk = self.build_bulk()
+        bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
+        return GammaSurfaceWorkflow(
+            bulk,
+            self.calculator,
+            plane,
+            vectors[0],
+            vectors[1],
+            n_layers=n_layers,
+            material=self.crystal.formula,
+            label=label or self.crystal.formula,
+            working_dir=self.working_dir / "gamma_surface",
+        )
+
+    def calculate_gamma_surface(
+        self,
+        *,
+        lattice_constant: float | None = None,
+        n_u: int = DEFAULT_GRID,
+        n_v: int = DEFAULT_GRID,
+        n_layers: int = TILT_N_LAYERS,
+        fmax: float = 1e-3,
+        max_steps: int = 2000,
+        use_symmetry: bool = True,
+    ) -> GammaSurface:
+        """Compute the (110) gamma surface with the tilt-cell method and save it.
+
+        Writes ``gamma_surface/b2_gamma_surface.csv`` (columns ``u, v, x_A, y_A,
+        energy_J_per_m2``) and ``gamma_surface/b2_gamma_surface.png``.
+        ``use_symmetry`` computes one quarter of the grid and mirrors it; valid
+        for the default (110) plane with a[001] and a[1-10].
+        """
+        workflow = self.create_gamma_surface_workflow(lattice_constant=lattice_constant, n_layers=n_layers)
+        surface = workflow.calculate_surface(
+            n_u, n_v, fmax=fmax, max_steps=max_steps,
+            symmetry=mirror_symmetry(n_u, n_v) if use_symmetry else None,
+        )
+        surface.to_csv(workflow.path("b2_gamma_surface.csv"))
+        plotting.plot_gamma_surface(
+            surface,
+            workflow.path("b2_gamma_surface.png"),
+            title=f"B2 {self.crystal.formula} (110) gamma surface",
+            marks={"APB": B2_APB_POSITION},
+        )
+        return surface
+
+    def calculate_gamma_paths(
+        self,
+        paths: Mapping[str, Sequence[float]] = B2_GAMMA_PATHS,
+        *,
+        lattice_constant: float | None = None,
+        n_points: int = 20,
+        n_layers: int = TILT_N_LAYERS,
+        fmax: float = 1e-3,
+        max_steps: int = 2000,
+    ) -> dict[str, list[float]]:
+        """Compute straight gamma paths in the (110) tilt cell, as in La Rosa et al. (2025), Fig. 2.
+
+        Args:
+            paths: ``{name: (u, v)}`` end points in units of a[001] and a[1-10].
+                Defaults to the [001], [1-10] and [1-11] paths.
+            lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
+            n_points: Increments per path; each path has ``n_points + 1`` energies.
+            n_layers: Minimum number of planes in the periodic cell.
+            fmax: Force tolerance in eV/Angstrom.
+            max_steps: Maximum optimizer steps per point.
+
+        Returns:
+            dict[str, list[float]]: Energies in J/m^2 per path, also written to
+            ``gamma_lines/b2_gamma_lines.csv`` and plotted.
+        """
+        workflow = self.create_gamma_surface_workflow(lattice_constant=lattice_constant, n_layers=n_layers)
+        results = {
+            name: workflow.calculate_path(end, n_points, fmax=fmax, max_steps=max_steps, label=name).energies.tolist()
+            for name, end in paths.items()
+        }
+        self.plot_gamma_lines(results)
+        return results
+
+    def calculate_apb_energy(
+        self,
+        *,
+        lattice_constant: float | None = None,
+        n_layers: int = TILT_N_LAYERS,
+        fmax: float = 1e-3,
+        max_steps: int = 2000,
+    ) -> float:
+        """Return the (110) 1/2<111> APB energy in J/m^2 from the tilt cell."""
+        workflow = self.create_gamma_surface_workflow(lattice_constant=lattice_constant, n_layers=n_layers)
+        return workflow.fault_energy(*B2_APB_POSITION, fmax=fmax, max_steps=max_steps)
 
     @renamed_kwargs(model_label="label", replicas="n_images")
     def create_peierls_workflow(
