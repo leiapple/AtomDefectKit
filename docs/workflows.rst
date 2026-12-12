@@ -241,7 +241,7 @@ inside a shell fixed at the anisotropic Volterra field, periodic along the
 line (x glide, y slip-plane normal, z line). A dislocation with a partial
 Burgers vector can start as two partials (``partial_separation``).
 ``energy_profile()`` returns E_atm(R) for core energies; it needs a calculator
-with per-atom energies, such as LAMMPS. See :doc:`b2` for the four B2
+with per-atom energies, such as the package's EAM (``load_eam``) or GRACE. See :doc:`b2` for the four B2
 dislocations and ``scripts/run_b2_dislocations.py``.
 
 NEB

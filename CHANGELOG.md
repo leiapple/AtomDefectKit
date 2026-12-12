@@ -16,7 +16,8 @@
   `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in
   `materials.LA_ROSA_2025_CORE_RADII_A` and `LA_ROSA_2025_CORE_ENERGIES_EV_PER_A`.
 - `utils.eam.load_eam` returns `PerAtomEAM`, which also gives per-atom energies,
-  so core energies work with EAM without LAMMPS.
+  so core energies work with EAM.
+- `scripts/run_b2_dislocations.py` uses `load_eam` only (no LAMMPS path).
 - The GRACE loader returns per-atom energies too (the model's `atomic_energy`
   output), so core energies work with GRACE foundation models.
 - `B2PeierlsBarrier` writes straight into its working directory (no

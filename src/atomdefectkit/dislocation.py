@@ -339,7 +339,7 @@ class DislocationMonopole(CalculatorWorkflow):
             except PropertyNotImplementedError:
                 raise NotImplementedError(
                     f"{type(self.calculator).__name__} gives no per-atom energies; "
-                    "energy_profile needs a calculator that does (e.g. LAMMPS, EMT)."
+                    "energy_profile needs a calculator that does (e.g. load_eam, GRACE, EMT)."
                 ) from None
         centre = np.mean(self.core_positions, axis=0)[:2]
         reference_xy = base.positions[:, :2] - centre

@@ -594,7 +594,7 @@ class B2Workflow:
         with ``E(beta)`` the anisotropic pre-logarithmic factor (Eq. A.1). The
         reported core energy is the mean of this curve over ``R >= r_core``.
         The calculator must give per-atom energies (EAM from
-        :func:`atomdefectkit.utils.eam.load_eam`, LAMMPS, or a model that does).
+        :func:`atomdefectkit.utils.eam.load_eam`, GRACE, or another model that does).
         Outputs go to ``dislocation/<dislocation>/``.
 
         Args:
