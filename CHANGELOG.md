@@ -125,7 +125,7 @@ aliases and helpers are listed below with their replacements.
 | `phonon_band_structure`, `calculate_phonon_dispersion`, `PhononResult` | `labels_path` | `band_path` |
 | `run_benchmark` | `workflow` | `calculator` |
 | `steps.step_options` | function | `merged_step_options` |
-| `dislocation.la_rosa_2025_cell` | `prototype` | `quick` |
+| `dislocation.la_rosa_2025_cell` (now `b2_monopole_cell`) | `prototype` | `quick` |
 | `dislocation.PROTOTYPE_RADIUS`, `PROTOTYPE_BOUNDARY_WIDTH` | constants | `QUICK_RADIUS`, `QUICK_BOUNDARY_WIDTH` |
 | `results.miller_key`, `data.miller_label` | functions | `miller_json_key`, `miller_file_label` |
 | `TractionSeparationWorkflow.run_h_separation`, `plot_h_separation`, `add_hydrogen_sites`, `generate_tetra_sites` | methods | `run_adsorbate_separation`, `plot_adsorbate_separation`, `add_adsorbates`, `generate_adsorption_sites` |
@@ -154,6 +154,11 @@ aliases and helpers are listed below with their replacements.
   `requirements/eqv3.txt`, the `eqv3` entry in the CLI `--model` choices, and
   `examples/eqv3_adsorption.py` (formerly `scripts/run_test_eqv3_adsorption.py`).
   Use the `fairchem` backend for OMat24-family models.
+- Names after authors, replaced by physical names without aliases:
+  `dislocation.la_rosa_2025_cell` (use `b2_monopole_cell`),
+  `materials.LA_ROSA_2025_MONOPOLE_CELLS` (use `B2_MONOPOLE_CELLS_NM`) and
+  `materials.LA_ROSA_2025_MOBILE_RADIUS_NM` (use `B2_MONOPOLE_MOBILE_RADIUS_NM`).
+  The source is still cited in their docstrings.
 
 ### Other
 

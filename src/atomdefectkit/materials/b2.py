@@ -113,7 +113,7 @@ B2_DISLOCATIONS = {
 #: ``(line length, size along glide, size along the plane normal)``. The paper
 #: puts the line along X and the normal along Z; here the line is along z.
 #: Atoms beyond a 28 nm radius were held fixed.
-LA_ROSA_2025_MONOPOLE_CELLS = {
+B2_MONOPOLE_CELLS_NM = {
     "CoTi": {
         "edge_001_110": (1.6, 60.0, 60.0),
         "screw_001_110": (1.8, 80.0, 80.0),
@@ -135,7 +135,7 @@ LA_ROSA_2025_MONOPOLE_CELLS = {
 }
 
 #: Radius (nm) of the mobile region in La Rosa et al. 2025; atoms outside are fixed.
-LA_ROSA_2025_MOBILE_RADIUS_NM = 28.0
+B2_MONOPOLE_MOBILE_RADIUS_NM = 28.0
 
 #: Core radii r_core (Angstrom) of La Rosa et al. 2025, Figs. A.10-A.12: the
 #: radius beyond which E_atm(R) - E(beta) ln(R / r_core) is constant.

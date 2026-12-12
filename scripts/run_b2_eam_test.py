@@ -24,7 +24,7 @@ import numpy as np
 matplotlib.use("Agg")
 
 from atomdefectkit.bulk import elastic_constants, relax_lattice_constant
-from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
+from atomdefectkit.dislocation import DislocationMonopole, b2_monopole_cell
 from atomdefectkit.materials import (
     LA_ROSA_2025_CORE_ENERGIES_EV_PER_A,
     LA_ROSA_2025_CORE_RADII_A,
@@ -65,7 +65,7 @@ def main():
     for name, separation in runs:
         label = name if separation is None else f"{name}_split{separation:g}"
         workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.output_dir / label)
-        cell = la_rosa_2025_cell(material.id, name, quick=not args.paper_cell)
+        cell = b2_monopole_cell(material.id, name, quick=not args.paper_cell)
         atoms = workflow.build(**cell, partial_separation=separation)
         relaxed = workflow.relax(fmax=args.fmax, max_steps=args.max_steps)
         relaxed.write(workflow.path("relaxed.extxyz"))

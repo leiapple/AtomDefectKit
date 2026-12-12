@@ -36,7 +36,7 @@ def load_nial_eam(stride=10):
     ("name", "paper_prelog"),
     [("edge_001_110", 0.38), ("screw_001_110", 0.48), ("edge_-111_110", 1.18), ("screw_-111_110", 0.48)],
 )
-def test_prelog_factor_matches_la_rosa_table_2(name, paper_prelog, tmp_path):
+def test_prelog_factor_matches_reference(name, paper_prelog, tmp_path):
     workflow = DislocationMonopole("NiAl", A0, CIJ, None, name, working_dir=tmp_path)
     assert workflow.pre_log_factor() == pytest.approx(paper_prelog, rel=0.1)
 

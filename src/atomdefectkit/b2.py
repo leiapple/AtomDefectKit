@@ -710,7 +710,7 @@ class B2Workflow:
             ``E_atm_eV_per_A`` and ``E_core_curve_eV_per_A``, the plateau spread,
             the cell size and, for registered compounds, the paper's values.
         """
-        from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, DislocationMonopole, la_rosa_2025_cell
+        from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, DislocationMonopole, b2_monopole_cell
 
         a0 = self.crystal.lattice_constant if lattice_constant is None else float(lattice_constant)
         material = self.crystal.to_material()
@@ -719,7 +719,7 @@ class B2Workflow:
         )
         if cell is None:
             try:
-                cell = la_rosa_2025_cell(material.id, dislocation, quick=not paper_cell)
+                cell = b2_monopole_cell(material.id, dislocation, quick=not paper_cell)
             except KeyError:
                 cell = {"line_length": 20.0, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
         atoms = monopole.build(**cell, partial_separation=partial_separation)
