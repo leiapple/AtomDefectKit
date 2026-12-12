@@ -254,6 +254,22 @@ class Quadrupole:
         spread = max(np.ptp(delta, axis=0).max() for delta in shifts)
         return np.array([delta.mean(axis=0) for delta in shifts]), float(spread)
 
+    def plastic_shift(self, numeric=None) -> np.ndarray:
+        """Exact shift of the two in-plane cell vectors from the dipole's slip.
+
+        Crossing the cut once changes the displacement by the jump ``J`` (= b),
+        so ``U_i`` is shifted by ``J (d x U_i) / (U1 x U2)``. The overall sign
+        follows the numerical image sum ``numeric`` when given.
+        """
+        u1, u2 = self.cell_vectors[0, :2], self.cell_vectors[1, :2]
+        area = u1[0] * u2[1] - u1[1] * u2[0]
+        d = self.dipole[:2]
+        fractions = np.array([(d[0] * u[1] - d[1] * u[0]) / area for u in (u1, u2)])
+        exact = fractions[:, None] * self._cut_jump()[None, :]
+        if numeric is not None and np.sum(numeric * exact) < 0:
+            exact = -exact
+        return exact
+
     def configuration(self, glide_offset: float = 0.0, prune: bool = True) -> Atoms:
         """Return the quadrupole with both cores moved by ``glide_offset`` Angstrom along x.
 
@@ -265,14 +281,21 @@ class Quadrupole:
         Use :func:`translated_endpoint` to make an NEB end point.
         """
         core = self.core + np.array([glide_offset, 0.0, 0.0])
-        shifts, spread = self._cell_shift(self.core)
+        numeric, spread = self._cell_shift(self.core)
+        exact = self.plastic_shift(numeric)
+        # The truncated image sum adds a spurious homogeneous strain on top of
+        # the plastic shift: remove it from the field so that the atoms match
+        # across the cell boundary with the exact shift.
+        in_plane = self.cell_vectors[:2, :2]
+        gradient = np.linalg.solve(in_plane, numeric - exact)  # rows: d(u)/d(x), d(u)/d(y)
         atoms = self.bulk.copy()
         positions = atoms.get_positions()
         atoms.set_array("reference_positions", positions.copy())
-        atoms.set_positions(positions + self._field(positions, core))
+        field = self._field(positions, core) - (positions[:, :2] - self.core[:2]) @ gradient
+        atoms.set_positions(positions + field)
         cell = self.cell_vectors.copy()
-        cell[0] += shifts[0]
-        cell[1] += shifts[1]
+        cell[0] += exact[0]
+        cell[1] += exact[1]
         atoms.set_cell(cell, scale_atoms=False)
         atoms.wrap()
         removed = _prune_overlaps(atoms, 0.6 * _nearest_neighbour_distance(self.bulk)) if prune else []
@@ -283,6 +306,7 @@ class Quadrupole:
                 "core_positions": [core.tolist(), (core + self.dipole).tolist()],
                 "glide_offset_A": float(glide_offset),
                 "image_sum_spread_A": spread,
+                "spurious_shift_A": float(np.abs(numeric - exact).max()),
                 "removed_atoms": removed,
             }
         )
