@@ -84,8 +84,8 @@ Backend notes
    with ``--model-params '{"potential_file": "/path/to/potential.yaml"}'``.
 
 ``grace``
-   Foundation models are downloaded on first use; see :doc:`b2-grace` for
-   choosing and caching them.
+   Foundation models are downloaded on first use; see :doc:`b2-benchmark` for
+   downloading them.
 
 HPC
 ---

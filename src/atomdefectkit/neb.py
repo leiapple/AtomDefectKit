@@ -43,12 +43,16 @@ class PeierlsBarrier(CalculatorWorkflow):
         label: Model label stored on results and used in plot titles.
         n_images: Number of NEB images, endpoints included.
         optimizer: ASE optimizer label.
-        working_dir: Base output directory; outputs go to ``screw_disloc/`` below it.
+        working_dir: Base output directory; outputs go to ``output_subdir``
+            (``screw_disloc/``) below it.
         geometry: Screw-dislocation geometry used for the core trajectory.
             Defaults to the BCC 1/2<111> screw.
         dislocation_count: Dislocations in the NEB cell; barrier energies are
             divided by it. Defaults to 2, for a dipole cell.
     """
+
+    #: Subdirectory of ``working_dir`` that receives the outputs; empty for none.
+    output_subdir = "screw_disloc"
 
     @renamed_kwargs(model_name="label")
     def __init__(
@@ -80,7 +84,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         if not isinstance(dislocation_count, (int, np.integer)) or dislocation_count < 1:
             raise ValueError("dislocation_count must be a positive integer.")
         self.dislocation_count = int(dislocation_count)
-        self.init_working_dir(working_dir, "screw_disloc")
+        self.init_working_dir(working_dir, *([self.output_subdir] if self.output_subdir else []))
 
     @renamed_kwargs(steps="max_steps")
     def relax_initial_final(self, fmax=0.001, max_steps=10000):

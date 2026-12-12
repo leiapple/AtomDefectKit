@@ -198,8 +198,8 @@ def test_b2_peierls_barrier_divides_by_dislocation_count(tmp_path):
     assert result.label == "EMT"
     assert np.allclose(result.energies_mev, profile.relative_energy_per_dislocation_eV * 1000)
     assert np.allclose(profile.relative_total_energy_eV / 4, profile.relative_energy_per_dislocation_eV)
-    assert (tmp_path / "screw_disloc" / "peierls_barrier.csv").is_file()
-    assert (tmp_path / "screw_disloc" / "peierls_barrier.png").is_file()
+    assert (tmp_path / "peierls_barrier.csv").is_file()
+    assert (tmp_path / "peierls_barrier.png").is_file()
 
 
 def test_b2_crystal_uses_the_b2_prototype():

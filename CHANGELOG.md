@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### B2 foundation-model workflow
+
+- `gamma_surface.GammaSurfaceWorkflow` and `results.GammaSurface`: 2D gamma
+  surfaces with the tilt-cell method; `plotting.plot_gamma_surface`.
+- `B2Workflow.calculate_gamma_surface`, `calculate_gamma_paths`,
+  `calculate_apb_energy` and `calculate_peierls_barrier`; `b2.cubic_elastic_summary`.
+- `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
+  dislocations, used for fixed-cell NEB Peierls barriers.
+- `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
+  monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the
+  `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in
+  `materials.LA_ROSA_2025_CORE_RADII_A` and `LA_ROSA_2025_CORE_ENERGIES_EV_PER_A`.
+- `utils.eam.load_eam` returns `PerAtomEAM`, which also gives per-atom energies,
+  so core energies work with EAM.
+- `scripts/run_b2_dislocations.py` is renamed `scripts/run_b2_eam_test.py` and
+  uses `load_eam` only (no LAMMPS path).
+- `scripts/run_b2_grace.py` is removed; `scripts/run_b2_foundation.py` covers it.
+- The GRACE loader returns per-atom energies too (the model's `atomic_energy`
+  output), so core energies work with GRACE foundation models.
+- `B2PeierlsBarrier` writes straight into its working directory (no
+  `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
+- Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference
+  values); `docs/b2-grace.rst` removed; README shortened.
+
 Cleanup from the redundancy, naming and documentation review (Part A). Old
 argument names still work for now and raise a `DeprecationWarning`; removed
 aliases and helpers are listed below with their replacements.

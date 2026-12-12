@@ -38,11 +38,28 @@ def build_b2(species, lattice_constant) -> Atoms:
     return atoms
 
 
-#: Gamma-line paths computed by ``scripts/run_b2_grace.py``.
+#: Slab gamma-line paths of the generic benchmark's B2 stacking-fault step.
 B2_STACKING_FAULTS = {
     "{011}<100>": SlipSystem(plane=(0, 1, 1), direction=(1, 0, 0), translation_fraction=1.0, name="{011}<100>"),
     "{1-10}<111>": SlipSystem(plane=(1, -1, 0), direction=(1, 1, 1), translation_fraction=1.0, name="{1-10}<111>"),
 }
+
+#: (110) gamma surface of La Rosa et al. (2025), Appendix A.1 and Fig. A.9:
+#: in-plane periods a[001] and a[1-10], 40 layers in a tilt cell.
+B2_GAMMA_SURFACE_PLANE = (1, 1, 0)
+B2_GAMMA_SURFACE_VECTORS = ((0, 0, 1), (1, -1, 0))
+
+#: Gamma paths of La Rosa et al. (2025), Fig. 2, as fractional end points
+#: ``(u, v)`` of ``u * a[001] + v * a[1-10]``. The 1/2[1-11] APB sits at the
+#: middle of the ``[1-11]`` path.
+B2_GAMMA_PATHS = {
+    "[001]": (1.0, 0.0),
+    "[1-10]": (0.0, 1.0),
+    "[1-11]": (1.0, 1.0),
+}
+
+#: Fractional position of the 1/2<111> APB on the (110) gamma surface.
+B2_APB_POSITION = (0.5, 0.5)
 
 _SOURCE = "La Rosa et al., Acta Mater. 301 (2025) 121561, Fig. 3 and Table A.7"
 
@@ -119,6 +136,22 @@ LA_ROSA_2025_MONOPOLE_CELLS = {
 
 #: Radius (nm) of the mobile region in La Rosa et al. 2025; atoms outside are fixed.
 LA_ROSA_2025_MOBILE_RADIUS_NM = 28.0
+
+#: Core radii r_core (Angstrom) of La Rosa et al. 2025, Figs. A.10-A.12: the
+#: radius beyond which E_atm(R) - E(beta) ln(R / r_core) is constant.
+LA_ROSA_2025_CORE_RADII_A = {
+    "CoTi": {"edge_001_110": 6.0, "screw_001_110": 18.0, "edge_-111_110": 36.0, "screw_-111_110": 31.0},
+    "FeAl": {"edge_001_110": 3.0, "screw_001_110": 15.0, "edge_-111_110": 18.0, "screw_-111_110": 11.0},
+    "NiAl": {"edge_001_110": 6.0, "screw_001_110": 14.0, "edge_-111_110": 19.0, "screw_-111_110": 8.0},
+}
+
+#: Core energies E_core (eV/Angstrom) of La Rosa et al. 2025, Table 2 and
+#: Figs. A.10-A.12, from EAM/MEAM monopoles (the potentials named there).
+LA_ROSA_2025_CORE_ENERGIES_EV_PER_A = {
+    "CoTi": {"edge_001_110": 0.90, "screw_001_110": 1.60, "edge_-111_110": 3.86, "screw_-111_110": 2.40},
+    "FeAl": {"edge_001_110": 0.41, "screw_001_110": 0.99, "edge_-111_110": 1.74, "screw_-111_110": 0.66},
+    "NiAl": {"edge_001_110": 0.80, "screw_001_110": 1.30, "edge_-111_110": 2.65, "screw_-111_110": 0.90},
+}
 
 B2 = CrystalPrototype(
     name="b2",

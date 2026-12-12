@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
+import numpy as np
+from ase.calculators.calculator import all_changes
+
 from atomdefectkit.registry import register_model
 
 GRACE_MODEL_CHOICES = [
@@ -112,7 +117,28 @@ def resolve_grace_model_name(params: dict) -> str:
     },
 )
 def _build(params, device):
-    """Import and build a GRACE foundation model."""
+    """Import and build a GRACE foundation model that also returns per-atom energies."""
+    from tensorpotential.calculator.asecalculator import TPCalculator
     from tensorpotential.calculator.foundation_models import grace_fm
 
-    return grace_fm(resolve_grace_model_name(params), device=device)
+    class GraceCalculator(TPCalculator):
+        """TPCalculator that also gives ``atoms.get_potential_energies()``.
+
+        GRACE predicts the energy as a sum of atomic energies; they are read
+        from the model's ``atomic_energy`` output and sum to the total energy.
+        """
+
+        implemented_properties: ClassVar[list[str]] = [*TPCalculator.implemented_properties, "energies"]
+
+        def calculate(self, atoms=None, properties=("energy", "forces", "stress"), system_changes=all_changes):
+            super().calculate(atoms, properties, system_changes)
+            atomic = self.results.get("atomic_energy")
+            if atomic is not None:
+                self.results["energies"] = np.asarray(atomic, dtype=float).reshape(-1)[: len(self.atoms)]
+
+    calculator = grace_fm(
+        resolve_grace_model_name(params), device=device,
+        extra_properties=["atomic_energy"], truncate_extras_by_natoms=True,
+    )
+    calculator.__class__ = GraceCalculator
+    return calculator
