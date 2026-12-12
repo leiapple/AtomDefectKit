@@ -17,6 +17,8 @@
   `materials.LA_ROSA_2025_CORE_RADII_A` and `LA_ROSA_2025_CORE_ENERGIES_EV_PER_A`.
 - `utils.eam.load_eam` returns `PerAtomEAM`, which also gives per-atom energies,
   so core energies work with EAM without LAMMPS.
+- The GRACE loader returns per-atom energies too (the model's `atomic_energy`
+  output), so core energies work with GRACE foundation models.
 - `B2PeierlsBarrier` writes straight into its working directory (no
   `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
 - Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference

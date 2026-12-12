@@ -129,8 +129,9 @@ For a SLURM job, put the same command in a batch script with
 (``--steps elastic,apb,gamma_surface,gamma_paths`` and ``--steps peierls``)
 to size the resources, since the Peierls step dominates the run time.
 
-The core-energy step needs per-atom energies. EAM (``--eam``) gives them; for
-a foundation model, the step records an error in ``summary.json`` if its ASE
+The core-energy step needs per-atom energies. EAM (``--eam``) and GRACE give
+them (GRACE's ``atomic_energy`` output, which sums to the total energy); for
+another model, the step records an error in ``summary.json`` if its ASE
 calculator does not. With the quick cell and the Python EAM it takes about
 30-60 minutes per dislocation on one CPU core.
 
