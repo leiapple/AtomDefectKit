@@ -47,28 +47,6 @@ pace = [
 ]
 grace = ["tensorpotential>=0.5.9", "pandas>=2.2.3"]
 fairchem = ["fairchem-core>=2.3,<3.0", "pandas>=2.2.3"]
-eqv3 = [
-    "fairchem-core @ git+https://github.com/atomicarchitects/equiformer_v3.git@main#subdirectory=packages/fairchem-core",
-    "torch==2.7.1",
-    "torchvision==0.22.1",
-    "torchaudio==2.7.1",
-    "ase==3.25.0",
-    "e3nn==0.5.6",
-    "lmdb==1.7.3",
-    "numba==0.61.2",
-    "numpy==2.2.6",
-    "orjson==3.11.1",
-    "pymatgen==2025.6.14",
-    "pyyaml==6.0.2",
-    "scipy==1.16.1",
-    "submitit==1.5.3",
-    "tensorboard==2.20.0",
-    "timm==0.4.12",
-    "torch-geometric",
-    "tqdm==4.67.1",
-    "wandb==0.21.0",
-    "pandas==2.3.1",
-]
 mace = ["mace-torch", "cuequivariance", "cuequivariance-torch", "pandas>=2.2.3"]
 mattersim = ["mattersim", "pandas>=2.2.3"]
 7net = ["sevenn", "pandas>=2.2.3"]
@@ -102,7 +80,6 @@ conflicts = [
     [
         { extra = "7net" },
         { extra = "chgnet" },
-        { extra = "eqv3" },
         { extra = "fairchem" },
         { extra = "grace" },
         { extra = "mace" },

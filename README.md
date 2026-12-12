@@ -41,7 +41,7 @@ source .venv/bin/activate
 uv pip install "atomdefectkit[mace] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
 ```
 
-The extras are `7net`, `chgnet`, `eqv3`, `fairchem`, `grace`, `mace`,
+The extras are `7net`, `chgnet`, `fairchem`, `grace`, `mace`,
 `mattersim`, `nequip`, `nequix`, `pace` and `upet`. See
 [Installation](https://atomdefectkit.readthedocs.io/en/latest/installation.html)
 for repository checkouts, HPC and backend notes.

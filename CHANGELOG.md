@@ -118,7 +118,11 @@ aliases and helpers are listed below with their replacements.
 - `stacking_fault.stacking_fault()`, `traction_separation.build_bcc_slab`,
   `run_coverage_scan`, `data.reference_path` and the legacy reference file
   patterns, `utils/plotting.py`.
-- `scripts/run_test_eqv3_adsorption.py` moved to `examples/eqv3_adsorption.py`.
+- The `eqv3` (Equiformer v3 / OCPCalculator) backend: `load_model("eqv3")`,
+  `atomdefectkit.models.eqv3`, the `eqv3` install extra and
+  `requirements/eqv3.txt`, the `eqv3` entry in the CLI `--model` choices, and
+  `examples/eqv3_adsorption.py` (formerly `scripts/run_test_eqv3_adsorption.py`).
+  Use the `fairchem` backend for OMat24-family models.
 
 ### Other
 
