@@ -5,10 +5,11 @@ Example (NiAl, EAM09, prototyping cell)::
     python scripts/run_b2_eam_test.py --material NiAl \
         --eam tests/data/NiAl_Mishin2009.eam.alloy --out NiAl_dislocations
 
-Uses LAMMPS through ASE's ``LAMMPSlib`` when the ``lammps`` Python module is
-installed (seconds per dislocation, per-atom energies for E_atm(R)); otherwise
-matscipy's EAM calculator (slower, and no core-energy profile). ``--paper-cell``
-switches to the paper's 28 nm cells (about 0.5 M atoms; use LAMMPS).
+Uses the package's EAM calculator (:func:`atomdefectkit.utils.eam.load_eam`),
+which gives per-atom energies for E_atm(R). ``--paper-cell`` switches to the
+paper's 28 nm cells (about 0.5 M atoms; slow). For the benchmark, the
+``core_energy`` step of ``scripts/run_b2_foundation.py`` does the same with any
+calculator that gives per-atom energies.
 """
 
 from __future__ import annotations
@@ -24,28 +25,10 @@ matplotlib.use("Agg")
 from atomdefectkit.bulk import elastic_constants, relax_lattice_constant
 from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
 from atomdefectkit.materials import get_material
+from atomdefectkit.utils.eam import load_eam
 
 RADII = (5.0, 8.0, 10.0, 15.0, 20.0, 25.0, 30.0)
 
-
-def make_calculator(potential: Path, species):
-    try:
-        import lammps  # noqa: F401
-        from ase.calculators.lammpslib import LAMMPSlib
-    except ImportError:
-        from matscipy.calculators.eam import EAM
-
-        print("lammps not found: using matscipy EAM (no per-atom energies)")
-        return EAM(str(potential), kind="eam/alloy"), False
-    return (
-        LAMMPSlib(
-            lmpcmds=["pair_style eam/alloy", f"pair_coeff * * {potential.resolve()} {' '.join(species)}"],
-            atom_types={symbol: i + 1 for i, symbol in enumerate(species)},
-            log_file=None,
-            keep_alive=True,
-        ),
-        True,
-    )
 
 
 def main():
@@ -66,7 +49,7 @@ def main():
     args = parser.parse_args()
 
     material = get_material(args.material)
-    calc, per_atom = make_calculator(args.eam, material.species)
+    calc = load_eam(args.eam, kind="eam/alloy")
     a0 = relax_lattice_constant(material.build(), calc)
     cij = elastic_constants(material.build(a0), calc).cij
     print(f"a0 = {a0:.4f} A, C11/C12/C44 = {cij[0, 0]:.1f}/{cij[0, 1]:.1f}/{cij[3, 3]:.1f} GPa")
@@ -84,10 +67,9 @@ def main():
         workflow.plot_differential_displacement_map()
         row = {"run": label, "n_atoms": len(atoms), "energy_eV": relaxed.get_potential_energy()}
         row["pre_log_eV_per_A"] = workflow.pre_log_factor()
-        if per_atom:
-            profile = workflow.energy_profile(RADII)
-            for radius, energy in zip(profile["radius"], profile["excess_energy_per_length"], strict=False):
-                row[f"E_atm_R{radius:g}_eV_per_A"] = float(energy)
+        profile = workflow.energy_profile(RADII)
+        for radius, energy in zip(profile["radius"], profile["excess_energy_per_length"], strict=False):
+            row[f"E_atm_R{radius:g}_eV_per_A"] = float(energy)
         rows.append(row)
         print(row)
 

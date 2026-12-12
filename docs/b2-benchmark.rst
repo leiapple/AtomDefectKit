@@ -14,11 +14,11 @@ a0, C11, C12, C44, Zener A    Birch-Murnaghan EOS, cubic strain fit       Table 
 (110) gamma surface           tilt cell, 40 layers, relax along normal    App. A.1, Fig. A.9
 [001], [1-10], [1-11] paths   same tilt cell                              Fig. 2
 Peierls barriers              NEB in a periodic dislocation quadrupole    (paper: PAD stress)
+Core energies                 relaxed monopole, Eq. A.1                   App. A.2, Table 2
 ============================  ==========================================  ===================
 
 The four dislocations are the (110) a[001] and a[-111] edge and screw
-dislocations of the paper. Core energies (monopole, :doc:`b2`) are not part of
-this run.
+dislocations of the paper.
 
 1. Install
 ----------
@@ -100,7 +100,8 @@ Main options:
 Option                    Default    Meaning
 ========================  =========  =============================================
 ``--steps``               all        subset of ``elastic,apb,gamma_surface,``
-                                     ``gamma_paths,peierls`` (elastic always runs)
+                                     ``gamma_paths,peierls,core_energy``
+                                     (elastic always runs)
 ``--grid``                16         gamma-surface divisions per period
 ``--n-layers``            40         (110) planes in the tilt cell
 ``--path-points``         20         increments per gamma path
@@ -110,6 +111,12 @@ Option                    Default    Meaning
                                      (cell size of the quadrupole)
 ``--n-images``            9          NEB images, endpoints included
 ``--fmax``                1e-3       force tolerance, eV/Angstrom
+``--core-cell``           quick      monopole cell: ``quick`` (40 Angstrom
+                                     mobile radius, ~20 k atoms) or ``paper``
+                                     (28 nm, ~0.5 M atoms)
+``--core-fmax``           1e-2       force tolerance for the monopoles
+``--core-split N=S``                 start dislocation N as two partials S
+                                     Angstrom apart, repeatable
 ``--model-param K=V``                model parameter, repeatable
 ========================  =========  =============================================
 
@@ -121,6 +128,12 @@ For a SLURM job, put the same command in a batch script with
 ``--device cuda`` and one GPU; run the steps separately
 (``--steps elastic,apb,gamma_surface,gamma_paths`` and ``--steps peierls``)
 to size the resources, since the Peierls step dominates the run time.
+
+The core-energy step needs per-atom energies. EAM (``--eam``) and GRACE give
+them (GRACE's ``atomic_energy`` output, which sums to the total energy); for
+another model, the step records an error in ``summary.json`` if its ASE
+calculator does not. With the quick cell and the Python EAM it takes about
+30-60 minutes per dislocation on one CPU core.
 
 4. Outputs
 ----------
@@ -137,6 +150,10 @@ File                                         Content
 ``gamma_lines/b2_gamma_lines.png``           the three paths, mJ/m squared
 ``peierls_barrier/<name>/``                  ``barrier_profile.csv``, ``neb.traj``,
                                              relaxation logs, barrier plot
+``dislocation/<name>/``                      ``core_energy.csv`` (``radius_A``,
+                                             ``E_atm_eV_per_A``,
+                                             ``E_core_eV_per_A``), relaxed
+                                             monopole, DD map, relaxation log
 ===========================================  ==========================================
 
 ``summary.json`` keys:
@@ -151,7 +168,12 @@ File                                         Content
   ``barrier_eV_per_dislocation``, ``E_P_peak_to_valley_eV_per_A``,
   ``E_P_amplitude_eV_per_A`` (half of it), ``tau_P_sinusoidal_GPa``
   (``2 pi E_amp / (b lambda)``), ``tau_P_max_slope_GPa`` (steepest slope of
-  the NEB profile over ``b L``), the profile, and endpoint checks.
+  the NEB profile over ``b L``), the profile, and endpoint checks;
+* ``core_energy``: one entry per dislocation with ``core_energy_eV_per_A``
+  (mean of ``E_atm(R) - E(beta) ln(R / r_core)`` over ``R >= r_core``),
+  ``core_radius_A`` and its source (the paper's value for NiAl, CoTi and FeAl,
+  otherwise where the curve levels off), ``pre_log_factor_eV_per_A``
+  (``E(beta)``), the plateau spread, the curves, and the paper's values.
 
 For the Peierls-Nabarro estimate ``tau_P = 2 pi E_P / b^2``, use
 ``E_P_amplitude_eV_per_A`` and ``burgers_A``; that formula assumes the
@@ -162,9 +184,10 @@ is the more reliable estimate.
 5. Compare with the paper
 -------------------------
 
-Reference values from La Rosa et al. (2025): DFT from Table 1 and the 0 K
-Peierls stresses from periodic arrays of dislocations (Section 3.3, computed
-with the EAM/MEAM potentials named there).
+Reference values from La Rosa et al. (2025): DFT from Table 1, the 0 K
+Peierls stresses from periodic arrays of dislocations (Section 3.3) and the
+core energies (Table 2), both computed with the EAM/MEAM potentials named
+there.
 
 ======  =========  =====  =====  =====  ====  ============
 Alloy   a (A)      C11    C12    C44    A     APB (mJ/m2)
@@ -180,6 +203,17 @@ Alloy     edge a[001]   screw a[001]   edge a[-111]    screw a[-111]
 NiAl      0.95 GPa      0.25 GPa       0.045 GPa       1.25 GPa
 CoTi      1.85 GPa      4.75 GPa       0.15 GPa        3.05 GPa
 FeAl      4.45 GPa      0.65 GPa       0.35 GPa        2.05 GPa
+========  ============  =============  ==============  ===============
+
+Core energies E_core in eV/Angstrom, with r_core in Angstrom in brackets
+(Table 2, Figs. A.10-A.12; EAM/MEAM monopoles):
+
+========  ============  =============  ==============  ===============
+Alloy     edge a[001]   screw a[001]   edge a[-111]    screw a[-111]
+========  ============  =============  ==============  ===============
+NiAl      0.80 (6)      1.30 (14)      2.65 (19)       0.90 (8)
+CoTi      0.90 (6)      1.60 (18)      3.86 (36)       2.40 (31)
+FeAl      0.41 (3)      0.99 (15)      1.74 (18)       0.66 (11)
 ========  ============  =============  ==============  ===============
 
 6. Known limits

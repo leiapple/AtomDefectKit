@@ -38,7 +38,7 @@ def build_b2(species, lattice_constant) -> Atoms:
     return atoms
 
 
-#: Slab gamma-line paths ({011}<100> and {1-10}<111>) of the B2 prototype.
+#: Slab gamma-line paths of the generic benchmark's B2 stacking-fault step.
 B2_STACKING_FAULTS = {
     "{011}<100>": SlipSystem(plane=(0, 1, 1), direction=(1, 0, 0), translation_fraction=1.0, name="{011}<100>"),
     "{1-10}<111>": SlipSystem(plane=(1, -1, 0), direction=(1, 1, 1), translation_fraction=1.0, name="{1-10}<111>"),
@@ -136,6 +136,22 @@ LA_ROSA_2025_MONOPOLE_CELLS = {
 
 #: Radius (nm) of the mobile region in La Rosa et al. 2025; atoms outside are fixed.
 LA_ROSA_2025_MOBILE_RADIUS_NM = 28.0
+
+#: Core radii r_core (Angstrom) of La Rosa et al. 2025, Figs. A.10-A.12: the
+#: radius beyond which E_atm(R) - E(beta) ln(R / r_core) is constant.
+LA_ROSA_2025_CORE_RADII_A = {
+    "CoTi": {"edge_001_110": 6.0, "screw_001_110": 18.0, "edge_-111_110": 36.0, "screw_-111_110": 31.0},
+    "FeAl": {"edge_001_110": 3.0, "screw_001_110": 15.0, "edge_-111_110": 18.0, "screw_-111_110": 11.0},
+    "NiAl": {"edge_001_110": 6.0, "screw_001_110": 14.0, "edge_-111_110": 19.0, "screw_-111_110": 8.0},
+}
+
+#: Core energies E_core (eV/Angstrom) of La Rosa et al. 2025, Table 2 and
+#: Figs. A.10-A.12, from EAM/MEAM monopoles (the potentials named there).
+LA_ROSA_2025_CORE_ENERGIES_EV_PER_A = {
+    "CoTi": {"edge_001_110": 0.90, "screw_001_110": 1.60, "edge_-111_110": 3.86, "screw_-111_110": 2.40},
+    "FeAl": {"edge_001_110": 0.41, "screw_001_110": 0.99, "edge_-111_110": 1.74, "screw_-111_110": 0.66},
+    "NiAl": {"edge_001_110": 0.80, "screw_001_110": 1.30, "edge_-111_110": 2.65, "screw_-111_110": 0.90},
+}
 
 B2 = CrystalPrototype(
     name="b2",
