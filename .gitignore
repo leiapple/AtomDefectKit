@@ -26,3 +26,6 @@ docs/_build/
 
 # local test files
 local_tests
+
+# Generated documentation sources
+docs/_generated/

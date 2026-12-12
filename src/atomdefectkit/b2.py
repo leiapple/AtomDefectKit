@@ -2,39 +2,24 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from ase import Atoms
 from ase.data import atomic_numbers
-from ase.io import read
 
+from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
-from atomdefectkit.neb import BCCScrewDislocPeierlsBarrier
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
-
-EV_PER_ANGSTROM3_TO_GPA = 160.2176634
-
-
-def _integer_triplet(values: Sequence[int], name: str) -> tuple[int, int, int]:
-    vector = np.asarray(values, dtype=int)
-    if vector.shape != (3,) or not np.any(vector):
-        raise ValueError(f"{name} must be a non-zero integer triplet.")
-    return tuple(int(value) for value in vector)
-
-
-def _reduced_integer_vector(values: Sequence[int]) -> tuple[int, int, int]:
-    vector = np.asarray(values, dtype=int)
-    divisor = math.gcd(*[abs(int(value)) for value in vector if value])
-    if divisor:
-        vector //= divisor
-    return tuple(int(value) for value in vector)
+from atomdefectkit.materials import B2, Material, SlipSystem
+from atomdefectkit.neb import DEFAULT_MODEL_LABEL, DEFAULT_N_IMAGES, PeierlsBarrier
+from atomdefectkit.results import PeierlsBarrierResult, StackingFaultCurve
+from atomdefectkit.stacking_fault import DEFAULT_MAX_STEPS, DEFAULT_N_LAYERS, DEFAULT_N_POINTS
+from atomdefectkit.units import EV_PER_A3_TO_GPA
+from atomdefectkit.utils.deprecation import renamed_kwargs
+from atomdefectkit.utils.paths import safe_label
 
 
 @dataclass(frozen=True)
@@ -57,67 +42,20 @@ class B2Crystal:
 
     @property
     def formula(self) -> str:
+        """Chemical formula, e.g. ``"NiAl"``."""
         return "".join(self.species)
+
+    def to_material(self) -> Material:
+        """Return this crystal as a :class:`~atomdefectkit.materials.Material` with the B2 prototype."""
+        return Material(self.formula, tuple(self.species), B2, self.lattice_constant)
 
     def build(self, repetitions: Sequence[int] = (1, 1, 1)) -> Atoms:
         """Build a conventional cubic B2 cell and preserve sublattice labels."""
         repeats = np.asarray(repetitions, dtype=int)
         if repeats.shape != (3,) or np.any(repeats <= 0):
             raise ValueError("repetitions must contain three positive integers.")
-
-        atoms = Atoms(
-            symbols=list(self.species),
-            scaled_positions=((0.0, 0.0, 0.0), (0.5, 0.5, 0.5)),
-            cell=np.eye(3) * self.lattice_constant,
-            pbc=True,
-        )
-        atoms.new_array("b2_sublattice", np.array([0, 1], dtype=np.int8))
-        atoms.info.update(
-            {
-                "crystal_structure": "B2",
-                "b2_sublattice_0": self.species[0],
-                "b2_sublattice_1": self.species[1],
-            }
-        )
+        atoms = B2.build(self.species, self.lattice_constant)
         return atoms.repeat(tuple(int(value) for value in repeats))
-
-
-@dataclass(frozen=True)
-class B2SlipSystem:
-    """A B2 slip translation expressed in cubic lattice coordinates.
-
-    ``translation_fraction`` multiplies ``a * direction``. For example,
-    ``direction=(1, 1, 1)`` and ``translation_fraction=0.5`` represents
-    a 1/2<111> translation.
-    """
-
-    plane: tuple[int, int, int]
-    direction: tuple[int, int, int]
-    translation_fraction: float = 1.0
-    name: str | None = None
-
-    def __post_init__(self) -> None:
-        plane = _integer_triplet(self.plane, "plane")
-        direction = _integer_triplet(self.direction, "direction")
-        if np.dot(plane, direction) != 0:
-            raise ValueError("Slip direction must lie in the slip plane.")
-        if not np.isfinite(self.translation_fraction) or self.translation_fraction <= 0.0:
-            raise ValueError("translation_fraction must be a positive finite number.")
-        object.__setattr__(self, "plane", plane)
-        object.__setattr__(self, "direction", direction)
-
-    @property
-    def transverse_direction(self) -> tuple[int, int, int]:
-        """Return a reduced second in-plane vector for slab construction."""
-        return _reduced_integer_vector(np.cross(self.plane, self.direction))
-
-    def translation_distance(self, lattice_constant: float) -> float:
-        """Return the scalar used with the integer direction by the GSFE workflow."""
-        return float(lattice_constant) * self.translation_fraction
-
-    def burgers_magnitude(self, lattice_constant: float) -> float:
-        direction_norm = np.linalg.norm(np.asarray(self.direction, dtype=float))
-        return self.translation_distance(lattice_constant) * direction_norm
 
 
 def estimate_sinusoidal_peierls_stress(
@@ -162,24 +100,21 @@ def estimate_sinusoidal_peierls_stress(
     stress_ev_per_angstrom3 = (
         2.0 * np.pi * amplitude_per_length / (burgers_angstrom * period)
     )
-    return float(stress_ev_per_angstrom3 * EV_PER_ANGSTROM3_TO_GPA)
+    return float(stress_ev_per_angstrom3 * EV_PER_A3_TO_GPA)
 
 
-class B2PeierlsBarrier(BCCScrewDislocPeierlsBarrier):
-    """Endpoint-based NEB with an explicit dislocation multiplicity."""
+class B2PeierlsBarrier(PeierlsBarrier):
+    """Endpoint-based NEB that requires an explicit dislocation multiplicity."""
 
     def __init__(self, *args, dislocation_count: int, **kwargs) -> None:
-        if not isinstance(dislocation_count, (int, np.integer)) or dislocation_count < 1:
-            raise ValueError("dislocation_count must be a positive integer.")
-        super().__init__(*args, **kwargs)
-        self.dislocation_count = int(dislocation_count)
+        super().__init__(*args, dislocation_count=dislocation_count, **kwargs)
 
     def barrier_profile(self, trajectory: str = "neb.traj") -> pd.DataFrame:
         """Return total and per-dislocation NEB energies without hidden scaling."""
-        images = read(f"{self.path(trajectory)}@-{self.Nreplica}:")
+        images = self._read_images(trajectory)
         total_energies = []
         for image in images:
-            image.calc = self.calc
+            image.calc = self.calculator
             total_energies.append(image.get_potential_energy())
         total_energies = np.asarray(total_energies, dtype=float)
         relative_total = total_energies - np.min(total_energies)
@@ -194,25 +129,10 @@ class B2PeierlsBarrier(BCCScrewDislocPeierlsBarrier):
             }
         )
 
-    def plot_barrier(self, compound: str, trajectory: str = "neb.traj"):
-        """Save and plot the barrier per dislocation for a B2 endpoint cell."""
-        data = self.barrier_profile(trajectory)
-        data.to_csv(self.path("peierls_barrier_data.csv"), index=False)
-        fig, ax = plt.subplots(figsize=(4, 4))
-        ax.plot(
-            data["reaction_coordinate"],
-            1000.0 * data["relative_energy_per_dislocation_eV"],
-            "-o",
-            label=self.model_name,
-        )
-        ax.set_xlabel("Reaction coordinate")
-        ax.set_ylabel("Energy per dislocation (meV)")
-        ax.set_title(f"Peierls barrier in B2 {compound}")
-        ax.grid(True)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(self.path("peierls_barrier.png"), dpi=300)
-        return fig, ax, data
+    def plot_barrier(self, compound: str | None = None, trajectory: str = "neb.traj", **kwargs) -> PeierlsBarrierResult:
+        """Save and plot the barrier per dislocation; see :meth:`PeierlsBarrier.plot_barrier`."""
+        kwargs.setdefault("write_poscar", False)
+        return super().plot_barrier(f"B2 {compound}" if compound else None, trajectory=trajectory, **kwargs)
 
 
 class B2Workflow:
@@ -240,21 +160,31 @@ class B2Workflow:
 
     @property
     def calculator(self):
-        return self.properties.get_calculator()
+        """Return the ASE calculator shared by all calculations."""
+        return self.properties.calculator
 
     def build_bulk(self, repetitions: Sequence[int] = (1, 1, 1)) -> Atoms:
+        """Build the ordered cell repeated ``repetitions`` times."""
         return self.crystal.build(repetitions)
 
+    @renamed_kwargs(volume_scales="scales")
     def calculate_equilibrium_lattice_constant(
         self,
-        volume_scales: Sequence[float] | None = None,
+        scales: Sequence[float] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, float]:
-        """Fit a cubic Birch-Murnaghan EOS for the ordered two-atom cell."""
-        if volume_scales is None:
-            volume_scales = np.linspace(0.97, 1.03, 13)
+        """Fit a cubic Birch-Murnaghan EOS for the ordered two-atom cell.
+
+        Args:
+            scales: Linear scale factors applied to the cell vectors. Defaults
+                to :data:`atomdefectkit.bulk.DEFAULT_EOS_SCALES`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, float]: Volumes, energies and the
+            equilibrium lattice constant in Angstrom.
+        """
         return self.properties.calculate_equilibrium_a0_birch_murnaghan(
             self.build_bulk(),
-            vol_range=np.asarray(volume_scales, dtype=float),
+            scales=None if scales is None else np.asarray(scales, dtype=float),
         )
 
     def calculate_elastic_constants(self, lattice_constant: float | None = None, verbose=False):
@@ -264,24 +194,30 @@ class B2Workflow:
             bulk.set_cell(np.eye(3) * lattice_constant, scale_atoms=True)
         return self.properties.calculate_elastic_constants(bulk, verbose=verbose)
 
+    @renamed_kwargs(layers="n_layers", num_steps="n_points", steps="max_steps")
     def calculate_gamma_line(
         self,
-        slip_system: B2SlipSystem,
+        slip_system: SlipSystem,
         *,
         lattice_constant: float | None = None,
-        layers: int = 24,
-        num_steps: int = 20,
+        n_layers: int | None = None,
+        n_points: int | None = None,
         fmax: float = 0.01,
-        steps: int = 1000,
+        max_steps: int = DEFAULT_MAX_STEPS,
         fix_normal: bool = False,
         write_xyz: bool = True,
         initial_translation: Sequence[float] = (0.0, 0.0, 0.0),
     ) -> list[float]:
-        """Return an ordered-B2 gamma line in eV/Angstrom^2.
+        """Return an ordered-B2 gamma line in J/m^2, like every other stacking-fault curve.
 
-        The shared stacking-fault engine returns J/m^2. Convert at this API
-        boundary to retain the B2 result and combined-plot conventions.
+        ``n_layers`` and ``n_points`` default to the slip system's ``layers`` and
+        ``n_points``, then to :data:`atomdefectkit.stacking_fault.DEFAULT_N_LAYERS`
+        and :data:`~atomdefectkit.stacking_fault.DEFAULT_N_POINTS`.
+        ``initial_translation`` offsets the path within the slip plane, in
+        lattice units.
         """
+        n_layers = n_layers or slip_system.layers or DEFAULT_N_LAYERS
+        n_points = n_points or slip_system.n_points or DEFAULT_N_POINTS
         a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
         bulk = self.build_bulk()
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
@@ -298,75 +234,69 @@ class B2Workflow:
                           normal / np.linalg.norm(normal)])
         initial_shift = basis @ (a0 * initial_translation)
         label = slip_system.name or "B2"
-        directory_label = "".join(
-            character if character.isalnum() or character in "-_" else "_"
-            for character in label
-        )
         workflow = self.properties.create_stacking_fault_workflow(
             atoms=bulk,
-            formula=self.crystal.formula,
-            info=label,
-            working_dir=self.working_dir / "gamma_lines" / directory_label,
+            material=self.crystal.formula,
+            label=label,
+            working_dir=self.working_dir / "gamma_lines" / safe_label(label),
         )
-        energies_j_per_m2 = workflow.stacking_fault(
-            a=slip_system.direction,
-            b=slip_system.transverse_direction,
-            miller=slip_system.plane,
-            distance=slip_system.translation_distance(a0),
-            layers=layers,
-            num_steps=num_steps,
+        return workflow.calculate(
+            direction=slip_system.direction,
+            transverse_direction=slip_system.transverse_direction,
+            plane=slip_system.plane,
+            translation=slip_system.translation_distance(a0),
+            n_layers=n_layers,
+            n_points=n_points,
             fmax=fmax,
-            steps=steps,
+            max_steps=max_steps,
             fix_normal=fix_normal,
             write_xyz=write_xyz,
             initial_shift=initial_shift,
-        )
-        return (np.asarray(energies_j_per_m2) / EV_PER_A2_TO_J_PER_M2).tolist()
+        ).energies.tolist()
 
     def plot_gamma_lines(
         self,
         gamma_lines: Mapping[str, Sequence[float]],
         *,
         save_name: str = "b2_gamma_lines.png",
-    ):
-        """Save a combined comparison of normalized B2 gamma-line paths."""
+    ) -> str:
+        """Save the gamma lines to ``gamma_lines/b2_gamma_lines.csv`` and plot them.
+
+        Args:
+            gamma_lines: Energies in J/m^2 keyed by slip-system label, as
+                returned by :meth:`calculate_gamma_lines`.
+            save_name: Figure filename inside ``gamma_lines/``.
+
+        Returns:
+            str: Path to the saved figure. The CSV holds ``slip_system``,
+            ``reaction_coordinate`` and ``energy_J_per_m2`` columns.
+        """
         if not gamma_lines:
             raise ValueError("gamma_lines must contain at least one curve.")
 
+        curves = {}
         rows = []
-        fig, ax = plt.subplots(figsize=(5, 4))
         for label, values in gamma_lines.items():
             energies = np.asarray(values, dtype=float)
             if energies.ndim != 1 or len(energies) < 2 or not np.all(np.isfinite(energies)):
                 raise ValueError(f"Gamma line '{label}' must contain finite 1D data.")
             coordinates = np.linspace(0.0, 1.0, len(energies))
-            energies_mev = 1000.0 * energies
-            ax.plot(coordinates, energies_mev, "-o", markersize=3, label=label)
+            curves[label] = StackingFaultCurve.from_arrays(coordinates, energies, label=label)
             rows.extend(
-                {
-                    "slip_system": label,
-                    "reaction_coordinate": coordinate,
-                    "energy_meV_per_A2": energy,
-                }
-                for coordinate, energy in zip(coordinates, energies_mev)
+                {"slip_system": label, "reaction_coordinate": coordinate, "energy_J_per_m2": energy}
+                for coordinate, energy in zip(coordinates, energies, strict=True)
             )
 
         output_dir = self.working_dir / "gamma_lines"
         output_dir.mkdir(parents=True, exist_ok=True)
-        data = pd.DataFrame(rows)
-        data.to_csv(output_dir / "b2_gamma_lines.csv", index=False)
-        ax.set_xlabel("Reaction coordinate")
-        ax.set_ylabel("Energy (meV/A$^2$)")
-        ax.set_title(f"B2 {self.crystal.formula} gamma lines")
-        ax.grid(True)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(output_dir / save_name, dpi=300)
-        return fig, ax, data
+        pd.DataFrame(rows).to_csv(output_dir / "b2_gamma_lines.csv", index=False)
+        return plotting.plot_stacking_fault(
+            curves, output_dir / save_name, title=f"B2 {self.crystal.formula} gamma lines"
+        )
 
     def calculate_gamma_lines(
         self,
-        slip_systems: Sequence[B2SlipSystem],
+        slip_systems: Sequence[SlipSystem],
         **kwargs,
     ) -> dict[str, list[float]]:
         """Calculate several gamma lines and create one comparison figure."""
@@ -383,23 +313,36 @@ class B2Workflow:
         self.plot_gamma_lines(results)
         return results
 
+    @renamed_kwargs(model_label="label", replicas="n_images")
     def create_peierls_workflow(
         self,
         initial_config: Atoms,
         final_config: Atoms,
         *,
-        model_label: str = "uMLIP",
-        replicas: int = 11,
+        label: str = DEFAULT_MODEL_LABEL,
+        n_images: int = DEFAULT_N_IMAGES,
         optimizer: str = "FIRE",
         dislocation_count: int,
     ) -> B2PeierlsBarrier:
-        """Create NEB from externally constructed, atom-matched B2 endpoints."""
+        """Create NEB from externally constructed, atom-matched B2 endpoints.
+
+        Args:
+            initial_config: Relaxed initial dislocation cell.
+            final_config: Relaxed final cell, atom-matched to ``initial_config``.
+            label: Model label for results and plot titles.
+            n_images: NEB images, endpoints included.
+            optimizer: ASE optimizer label.
+            dislocation_count: Dislocations in the cell; energies are divided by it.
+
+        Returns:
+            B2PeierlsBarrier: NEB workflow writing to ``peierls_barrier/``.
+        """
         return B2PeierlsBarrier(
             initial_config=initial_config,
             final_config=final_config,
-            calc=self.calculator,
-            model_name=model_label,
-            Nreplica=replicas,
+            calculator=self.calculator,
+            label=label,
+            n_images=n_images,
             optimizer=optimizer,
             working_dir=self.working_dir / "peierls_barrier",
             dislocation_count=dislocation_count,

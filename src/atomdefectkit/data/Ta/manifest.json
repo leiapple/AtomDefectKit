@@ -1,0 +1,73 @@
+{
+  "material": "Ta",
+  "structure": "bcc",
+  "description": "DFT reference data for BCC Ta.",
+  "files": {
+    "basic_properties": {
+      "file": "basic_properties.json",
+      "format": "json",
+      "description": "Equation of state (volumes in A^3/atom, energies in eV/atom), C11/C12/C44 in GPa, surface energies in J/m^2 and point-defect formation energies in eV."
+    },
+    "stacking_fault_110": {
+      "file": "stacking_fault_110.csv",
+      "format": "csv",
+      "columns": [
+        "reaction_coordinate",
+        "energy_J_per_m2"
+      ],
+      "description": "{110}<111> generalized stacking-fault energy."
+    },
+    "stacking_fault_112": {
+      "file": "stacking_fault_112.csv",
+      "format": "csv",
+      "columns": [
+        "reaction_coordinate",
+        "energy_J_per_m2"
+      ],
+      "description": "{112}<111> generalized stacking-fault energy, stored in the sliding direction used by StackingFaultWorkflow."
+    },
+    "traction_separation_100": {
+      "file": "traction_separation_100.csv",
+      "format": "csv",
+      "header": true,
+      "columns": [
+        "separation",
+        "traction"
+      ],
+      "units": {
+        "separation": "A",
+        "traction": "GPa"
+      },
+      "description": "(100) traction-separation curve."
+    },
+    "traction_separation_110": {
+      "file": "traction_separation_110.csv",
+      "format": "csv",
+      "header": true,
+      "columns": [
+        "separation",
+        "traction"
+      ],
+      "units": {
+        "separation": "A",
+        "traction": "GPa"
+      },
+      "description": "(110) traction-separation curve."
+    },
+    "peierls_barrier": {
+      "file": "peierls_barrier.csv",
+      "format": "csv",
+      "header": true,
+      "columns": [
+        "reaction_coordinate",
+        "energy_meV_per_dislocation"
+      ],
+      "units": {
+        "reaction_coordinate": "normalized NEB path distance",
+        "energy_meV_per_dislocation": "meV"
+      },
+      "description": "1/2<111> screw-dislocation Peierls barrier from VASP NEB, in meV per dislocation.",
+      "source": "Converted from the VASP NEB output (image, path distance, energy per dipole cell in eV): the path distance divided by its maximum, the energy times 1000 / 2 for the two dislocations of the dipole cell."
+    }
+  }
+}

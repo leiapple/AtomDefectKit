@@ -1,20 +1,41 @@
 Ordered B2 workflow
 ===================
 
-Download the :download:`complete GRACE installation and usage guide <B2_GRACE_GUIDE.md>`.
+The :doc:`b2-grace` guide walks through installation, GRACE models, bulk
+and gamma-line runs, Peierls barriers and an HPC job for B2 compounds.
 
 The B2 layer keeps crystal chemistry and slip geometry explicit while reusing
 AtomDefectKit's model loaders, bulk-property methods, stacking-fault workflow,
-and NEB implementation.
+and NEB implementation. The cell builder and default gamma-line paths come
+from the ``B2`` prototype in :mod:`atomdefectkit.materials`;
+gamma-line paths are :class:`~atomdefectkit.materials.SlipSystem` objects, and
+``B2Crystal.to_material()`` returns a material usable with
+:func:`atomdefectkit.benchmarks.run_benchmark`.
 
-``B2Workflow.calculate_gamma_line`` returns eV/Angstrom squared, converting
-from the shared stacking-fault engine's J/m squared convention. Individual
-path outputs use mJ/m squared; combined B2 plots and CSV files use
-meV/Angstrom squared.
+``B2Workflow.calculate_gamma_line`` returns J/m squared, like every other
+stacking-fault curve. The combined B2 plot and CSV file use mJ/m squared. The
+same gamma lines run through the generic benchmark, which writes
+``stacking_fault_011_100.csv`` and ``stacking_fault_1-10_111.csv``. NiAl, CoTi
+and FeAl are registered B2 materials; other compounds need ``--structure b2``
+and ``--initial-a0``:
+
+.. code-block:: bash
+
+   uv run --extra grace atomdefectkit --model grace --material NiAl,CoTi,FeAl
+   uv run --extra grace atomdefectkit --model grace --material CuZn \
+       --structure b2 --initial-a0 2.95
+
+The benchmark runs the EOS, elastic constants, one vacancy (on the first
+sublattice), the (100) and (110) surface energies and both gamma lines; B2 has
+no phonon path, traction surfaces or screw-dipole geometry yet, so those steps
+are skipped. Single edge and screw dislocations are covered by the monopole
+workflow below. The (100) surface energy is the average of the A- and B-terminated
+faces, and the vacancy energy uses no chemical potentials.
 
 .. code-block:: python
 
-   from atomdefectkit.b2 import B2Crystal, B2SlipSystem, B2Workflow
+   from atomdefectkit.b2 import B2Crystal, B2Workflow
+   from atomdefectkit.materials import SlipSystem
 
    workflow = B2Workflow(
        B2Crystal(("Ni", "Al"), lattice_constant=2.88),
@@ -33,13 +54,13 @@ meV/Angstrom squared.
 
    gamma_lines = workflow.calculate_gamma_lines(
        [
-           B2SlipSystem(
+           SlipSystem(
                plane=(0, 1, 1),
                direction=(1, 0, 0),
                translation_fraction=1.0,
                name="{011}<100>",
            ),
-           B2SlipSystem(
+           SlipSystem(
                plane=(1, -1, 0),
                direction=(1, 1, 1),
                translation_fraction=1.0,
@@ -49,9 +70,9 @@ meV/Angstrom squared.
        lattice_constant=a0,
    )
 
-Each path retains its individual stacking-fault plot. The multi-path method also
-writes ``gamma_lines/b2_gamma_lines.csv`` and
-``gamma_lines/b2_gamma_lines.png`` for direct comparison. The full
+The multi-path method writes ``gamma_lines/b2_gamma_lines.csv`` (columns
+``slip_system``, ``reaction_coordinate``, ``energy_J_per_m2``) and
+``gamma_lines/b2_gamma_lines.png``. The full
 ``<111>`` translation is used so that the ordered lattice is restored at the
 endpoint; the half-translation APB-related state appears at reaction coordinate
 0.5.
@@ -61,9 +82,11 @@ configurations. This is deliberate: B2 dislocation construction, core type,
 cell multiplicity, and sublattice ordering must be selected explicitly rather
 than inherited from the elemental BCC defaults.
 
-The endpoint workflow also requires ``dislocation_count``. Its saved CSV keeps
-both the total cell energy and the relative energy per dislocation, avoiding
-the factor-of-two assumption used by the original elemental-BCC dipole plotter.
+The endpoint workflow also requires ``dislocation_count``; the barrier is
+divided by it instead of assuming a two-dislocation dipole cell.
+``plot_barrier()`` writes ``peierls_barrier.csv`` in meV per dislocation, and
+``barrier_profile()`` returns both the total cell energy and the energy per
+dislocation.
 
 Peierls stress convention
 --------------------------
@@ -84,3 +107,49 @@ Here ``E_P`` is the sinusoidal amplitude. A reported NEB peak-to-valley barrier
 is ``2 E_P`` under this definition. The helper
 ``estimate_sinusoidal_peierls_stress`` requires the convention, line length,
 dislocation count, Burgers-vector magnitude, and migration period explicitly.
+
+
+Dislocation monopoles
+---------------------
+
+The ``B2`` prototype carries the four (110) dislocations of La Rosa et al.,
+Acta Mater. 301 (2025) 121561, Fig. 3, in ``B2.dislocations``:
+
+==================  ==========  ===========  =============================
+Name                Burgers     Line         Notes
+==================  ==========  ===========  =============================
+``edge_001_110``    a[001]      [-110]       compact
+``screw_001_110``   a[001]      [001]        core at a square of columns
+``edge_-111_110``   a[-111]     [-11-2]      can split into a/2[-111] + APB
+``screw_-111_110``  a[-111]     [-111]       can split into a/2[-111] + APB
+==================  ==========  ===========  =============================
+
+:class:`atomdefectkit.dislocation.DislocationMonopole` builds one straight
+dislocation in a cylinder of mobile atoms with a fixed shell held at the
+anisotropic Volterra field (atomman), as in the paper's Appendix A.2. The cell
+has the glide direction along x, the slip-plane normal along y and the line
+along z (periodic). ``partial_separation`` inserts two partials instead of the
+full dislocation, rounded to whole glide periods, so the starting splitting
+can be scanned.
+
+.. code-block:: python
+
+   from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
+
+   mono = DislocationMonopole("NiAl", a0, cij, calc, "edge_-111_110", working_dir="NiAl")
+   # quick=True: paper line length, 40 A mobile radius (~20 k atoms).
+   # prototype=False: paper cell (Table A.7), 28 nm radius, ~0.5 M atoms.
+   mono.build(**la_rosa_2025_cell("NiAl", "edge_-111_110", quick=True), partial_separation=16.0)
+   mono.relax(fmax=0.01, relax_line_length=True)
+   mono.plot_differential_displacement_map()
+   profile = mono.energy_profile([10, 20, 40, 80])  # E_atm(R), Eq. A.1
+
+``scripts/run_b2_dislocations.py`` runs all four with an EAM potential (LAMMPS
+through ASE ``LAMMPSlib`` if installed) and writes DD maps and E_atm(R). With
+EAM09 (``tests/data/NiAl_Mishin2009.eam.alloy``) and the prototyping cell,
+E_core = E_atm(30 A) - E(beta) ln(30 A / r_core) gives 0.81, 1.32, 2.67 and
+0.89 eV/A for the edge and screw a[001] and a[-111] dislocations at the
+paper's core radii (6, 14, 19, 8 A), against 0.80, 1.30, 2.65 and 0.90 eV/A
+in Table 2. The a[-111] edge splits into two partials on relaxation, and the
+a[-111] screw started as two partials recombines into a spread core, as in
+Fig. 4.

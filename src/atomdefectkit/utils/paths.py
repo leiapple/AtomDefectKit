@@ -1,4 +1,9 @@
-"""Shared working-directory helpers."""
+"""Working-directory helpers and the base class of every calculator workflow.
+
+``working_path`` creates the parent directories of the path it returns, so
+output files can be written to it directly. ``ensure_working_dir`` creates a
+directory itself and is used once, when a workflow sets up ``working_dir``.
+"""
 
 from __future__ import annotations
 
@@ -38,6 +43,12 @@ def working_path(working_dir, *parts) -> str:
     return path
 
 
+def safe_label(label: str) -> str:
+    """Return ``label`` as a file-name fragment, e.g. ``"{1-10}<111>" -> "1-10_111"``."""
+    fragment = "".join(c if c.isalnum() or c == "-" else "_" for c in str(label))
+    return "_".join(part for part in fragment.split("_") if part)
+
+
 class WorkingDirectoryMixin:
     """Mixin providing consistent working-directory setup and path helpers."""
 
@@ -69,17 +80,21 @@ class WorkingDirectoryMixin:
 class CalculatorWorkflow(WorkingDirectoryMixin):
     """Base class for workflows that hold an ASE calculator and an output directory.
 
-    Subclasses store the calculator on ``self.calculator``. ``self.calc`` is kept
-    as an alias for backward compatibility.
+    Subclasses store the calculator on ``self.calculator``. ASE calculators are
+    wrapped in :class:`~atomdefectkit.utils.calculators.ScalarEnergyCalculator`
+    on assignment, so every workflow gets scalar total energies, whether it is
+    built by :class:`~atomdefectkit.basic_properties.BasicProperties` or directly.
     """
 
-    calculator = None
+    _calculator = None
 
     @property
-    def calc(self):
-        """Alias of ``self.calculator``."""
-        return self.calculator
+    def calculator(self):
+        """ASE calculator used by the workflow."""
+        return self._calculator
 
-    @calc.setter
-    def calc(self, value):
-        self.calculator = value
+    @calculator.setter
+    def calculator(self, calculator):
+        from atomdefectkit.utils.calculators import ensure_scalar_energy_calculator
+
+        self._calculator = ensure_scalar_energy_calculator(calculator)

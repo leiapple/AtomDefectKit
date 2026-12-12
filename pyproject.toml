@@ -1,7 +1,7 @@
 [project]
 name = "atomdefectkit"
 version = "0.1.0"
-description = "Atomistic defect workflows and model-loader utilities for BCC metals."
+description = "Atomistic defect workflows and model-loader utilities for BCC metals and B2 compounds."
 readme = "README.md"
 authors = [
     { name = "Lei Zhang", email = "lei.zhang9@tue.nl" }
@@ -47,28 +47,6 @@ pace = [
 ]
 grace = ["tensorpotential>=0.5.9", "pandas>=2.2.3"]
 fairchem = ["fairchem-core>=2.3,<3.0", "pandas>=2.2.3"]
-eqv3 = [
-    "fairchem-core @ git+https://github.com/atomicarchitects/equiformer_v3.git@main#subdirectory=packages/fairchem-core",
-    "torch==2.7.1",
-    "torchvision==0.22.1",
-    "torchaudio==2.7.1",
-    "ase==3.25.0",
-    "e3nn==0.5.6",
-    "lmdb==1.7.3",
-    "numba==0.61.2",
-    "numpy==2.2.6",
-    "orjson==3.11.1",
-    "pymatgen==2025.6.14",
-    "pyyaml==6.0.2",
-    "scipy==1.16.1",
-    "submitit==1.5.3",
-    "tensorboard==2.20.0",
-    "timm==0.4.12",
-    "torch-geometric",
-    "tqdm==4.67.1",
-    "wandb==0.21.0",
-    "pandas==2.3.1",
-]
 mace = ["mace-torch", "cuequivariance", "cuequivariance-torch", "pandas>=2.2.3"]
 mattersim = ["mattersim", "pandas>=2.2.3"]
 7net = ["sevenn", "pandas>=2.2.3"]
@@ -78,7 +56,7 @@ upet = ["upet", "pandas>=2.2.3"]
 chgnet = ["chgnet", "pandas>=2.2.3"]
 
 [project.scripts]
-atomdefectkit = "atomdefectkit:main"
+atomdefectkit = "atomdefectkit.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/leiapple/AtomDefectKit"
@@ -102,7 +80,6 @@ conflicts = [
     [
         { extra = "7net" },
         { extra = "chgnet" },
-        { extra = "eqv3" },
         { extra = "fairchem" },
         { extra = "grace" },
         { extra = "mace" },
@@ -123,6 +100,9 @@ maxvolpy = { SETUPTOOLS_USE_DISTUTILS = "stdlib" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+    "eam: uses the EAM potentials in tests/data (slower; deselect with -m 'not eam')",
+]
 filterwarnings = [
     "ignore:'oneOf' deprecated - use 'one_of':DeprecationWarning:matplotlib\\._fontconfig_pattern",
     "ignore:'parseString' deprecated - use 'parse_string':DeprecationWarning:matplotlib\\._fontconfig_pattern",
@@ -134,11 +114,24 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["demo", "docs"]
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
+select = ["E", "F", "W", "I", "D", "N", "B", "UP", "RUF"]
+ignore = [
+    "D105",    # magic methods are self-explanatory
+    "D107",    # __init__ arguments are documented in the class docstring
+    "N806",    # physics symbols such as C11, V0, B0 keep their conventional case
+    "UP038",   # isinstance(x, (A, B)) is clearer than A | B and faster
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Model metadata carries long, user-facing description strings.
 "src/atomdefectkit/models/*" = ["E501"]
+# Docstrings are required for the package only.
+"tests/*" = ["D", "RUF012"]  # ASE calculators declare implemented_properties as lists
+"scripts/*" = ["D"]
+"examples/*" = ["D"]

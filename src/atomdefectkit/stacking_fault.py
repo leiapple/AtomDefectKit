@@ -1,86 +1,45 @@
-"""Generalized stacking-fault workflows and helpers."""
+"""Generalized stacking-fault workflow.
+
+The returned curves are :class:`~atomdefectkit.results.StackingFaultCurve` objects.
+"""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 from ase.build.tools import cut, rotate
 from ase.constraints import FixedLine, FixedPlane
 from ase.io import write
 
-from atomdefectkit.data import miller_label, reference_path
-from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2, J_TO_MJ
+from atomdefectkit.materials import SlipSystem
+from atomdefectkit.plotting import DEFAULT_LABEL
+from atomdefectkit.results import StackingFaultCurve
+from atomdefectkit.units import EV_PER_A2_TO_J_PER_M2
+from atomdefectkit.utils.deprecation import renamed_kwargs
 from atomdefectkit.utils.optimizers import normalize_optimizer_name, relax
-from atomdefectkit.utils.paths import CalculatorWorkflow
-from atomdefectkit.utils.plotting import plot_xy_curves
+from atomdefectkit.utils.paths import CalculatorWorkflow, safe_label
 
+#: Slab layers used when neither the call nor the slip system sets them.
+DEFAULT_N_LAYERS = 24
 
-@dataclass
-class StackingFaultCurve:
-    """Container and helpers for generalized stacking-fault calculations."""
+#: Sliding increments along the path when neither the call nor the slip system sets them.
+DEFAULT_N_POINTS = 20
 
-    displacements: np.ndarray
-    energies: np.ndarray
-    area: float | None = None
-
-    @classmethod
-    def from_arrays(cls, displacements, energies, area=None):
-        """Build a ``StackingFaultCurve`` from array-like inputs.
-
-        Args:
-            displacements: Reaction-coordinate values for the stacking-fault path.
-            energies: Energy values associated with ``displacements``.
-            area: Optional interfacial area used for normalization.
-
-        Returns:
-            StackingFaultCurve: Curve object with NumPy-backed arrays.
-        """
-        return cls(np.asarray(displacements, dtype=float), np.asarray(energies, dtype=float), area=area)
-
-    def normalized_energies(self):
-        """Shift energies so the minimum value is zero, optionally normalizing by area.
-
-        Returns:
-            np.ndarray: Normalized energy values.
-        """
-        values = self.energies - np.min(self.energies)
-        if self.area is not None:
-            return values / self.area
-        return values
-
-    def unstable_fault_energy(self):
-        """Return the unstable stacking-fault energy along the path.
-
-        Returns:
-            float: Maximum normalized stacking-fault energy.
-        """
-        return float(np.max(self.normalized_energies()))
-
-    def intrinsic_fault_energy(self):
-        """Return the intrinsic stacking-fault energy estimate from the path.
-
-        Returns:
-            float: Minimum normalized energy away from the two endpoints.
-        """
-        energies = self.normalized_energies()
-        if len(energies) < 3:
-            return float(np.min(energies))
-        return float(np.min(energies[1:-1]))
+#: Maximum optimizer steps per relaxation.
+DEFAULT_MAX_STEPS = 1000
 
 
 class StackingFaultWorkflow(CalculatorWorkflow):
-    """Build, relax, and plot generalized stacking-fault energy curves."""
+    """Build and relax generalized stacking-fault slabs and return their energy curves."""
 
+    @renamed_kwargs(formula="material", info="label")
     def __init__(
         self,
         atoms,
         calculator,
-        formula: str | None = None,
-        info: str = "Calculated",
+        material: str | None = None,
+        label: str = DEFAULT_LABEL,
         optimizer: str = "FIRE",
         working_dir: str = ".",
     ) -> None:
@@ -89,47 +48,24 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         Args:
             atoms: Reference bulk or slab structure used to build the faulted slab.
             calculator: ASE-compatible calculator used for energies and relaxations.
-            formula: Optional chemical formula label used in output filenames.
-            info: Short label written into summary files and plot legends.
+            material: Material name used in output filenames. Defaults to the
+                chemical formula of ``atoms``.
+            label: Label stored on the returned :class:`StackingFaultCurve`.
             optimizer: Geometry optimizer to use. Supported values are ``FIRE``,
                 ``BFGS``, and ``LBFGS``.
-            working_dir: Directory where logs, plots, and text outputs are saved.
+            working_dir: Directory where relaxation logs and XYZ trajectories are saved.
 
         Raises:
             ValueError: If ``optimizer`` is not one of the supported names.
         """
         self.atoms = atoms.copy()
         self.calculator = calculator
-        self.formula = formula or self.atoms.get_chemical_formula()
-        self.info = info
+        self.material = material or self.atoms.get_chemical_formula()
+        self.label = label
         self.optimizer = normalize_optimizer_name(optimizer)
         self.init_working_dir(working_dir)
 
-    def _reference_curve_path(self, miller) -> Path | None:
-        """Return the packaged DFT stacking-fault curve for ``miller``, if any."""
-        label = miller_label(miller)
-        candidates = [self.formula]
-        symbols = set(self.atoms.get_chemical_symbols())
-        if len(symbols) == 1:
-            candidates.append(symbols.pop())
-        for prefix in candidates:
-            path = reference_path("stacking_fault", f"{prefix}_{label}.csv")
-            if path is not None:
-                return path
-        return None
-
-    @staticmethod
-    def _format_reference_curve(reference_curve: np.ndarray, miller) -> tuple[np.ndarray, np.ndarray]:
-        x_values = reference_curve[:, 0]
-        y_values = reference_curve[:, 1] * J_TO_MJ
-
-        miller_abs = tuple(abs(int(index)) for index in miller)
-        if miller_abs == (1, 1, 2):
-            y_values = y_values[::-1]
-
-        return x_values, y_values
-
-    def _relax(self, atoms, fmax=0.01, steps=1000, logfile="stacking_fault_relax.log"):
+    def _relax(self, atoms, fmax=0.01, steps=DEFAULT_MAX_STEPS, logfile="stacking_fault_relax.log"):
         """Relax a structure with the workflow calculator and optimizer.
 
         Args:
@@ -189,88 +125,87 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             )
         )
 
-
-    def _prepare_slab(self, slab):
-        """Apply workflow-specific changes before relaxing the reference slab."""
-        return slab
-
-
-    def stacking_fault(
+    @renamed_kwargs(
+        a="direction",
+        b="transverse_direction",
+        miller="plane",
+        distance="translation",
+        layers="n_layers",
+        num_steps="n_points",
+        steps="max_steps",
+    )
+    def calculate(
         self,
-        a,
-        b,
-        miller,
-        distance,
-        layers=18,
-        num_steps=10,
+        direction,
+        transverse_direction,
+        plane,
+        translation,
+        n_layers=DEFAULT_N_LAYERS,
+        n_points=DEFAULT_N_POINTS,
         fmax=0.01,
-        steps=1000,
+        max_steps=DEFAULT_MAX_STEPS,
         write_xyz=True,
         fix_normal=False,
         initial_shift=(0.0, 0.0, 0.0),
-    ) -> list[float]:
+    ) -> StackingFaultCurve:
         """Calculate a generalized stacking-fault energy curve.
 
-        Parameters
-        ----------
-        a, b : sequence[float]
-            In-plane slab vectors in scaled coordinates passed to ``ase.build.cut``.
-        miller : sequence[int]
-            Miller-index label used in filenames and summary output.
-        distance : float
-            Fractional translation distance applied along vector ``a``.
-        layers : int
-            Number of layers in the generated slab.
-        num_steps : int
-            Number of sliding increments along the reaction path.
-        fmax : float
-            Force threshold used during each relaxation.
-        steps : int
-            Maximum optimizer steps for each relaxation.
-        write_xyz : bool
-            Whether to write each relaxed shifted slab to an XYZ trajectory.
-        fix_normal : bool
-            If True, prevent atomic relaxation normal to the fault plane and
-            allow in-plane relaxation. If False, retain the original behavior
-            of allowing only normal relaxation.
-        initial_shift : sequence[float]
-            Initial fault translation in the oriented slab's Cartesian frame,
-            in Angstrom. Energies remain relative to the unfaulted slab.
+        :meth:`calculate_slip_system` fills the first four arguments from a
+        :class:`~atomdefectkit.materials.SlipSystem`.
 
-        Returns
-        -------
-        list[float]
-            Stacking-fault energies in J/m^2 relative to the unshifted slab.
-            Text and plot outputs are written in mJ/m^2.
+        Args:
+            direction: Slip direction; the first in-plane slab vector passed to
+                ``ase.build.cut``, in scaled coordinates.
+            transverse_direction: Second in-plane slab vector.
+            plane: Slip-plane Miller index; used only in the trajectory file name.
+            translation: Scalar multiplying ``direction``: the total slip is
+                ``|direction| * translation`` Angstrom, e.g. ``a0 / 2`` for a
+                1/2<111> translation along ``(1, 1, 1)``.
+            n_layers: Number of layers in the slab.
+            n_points: Number of sliding increments along the path; the curve
+                has ``n_points + 1`` points.
+            fmax: Force threshold for each relaxation in eV/Angstrom.
+            max_steps: Maximum optimizer steps for each relaxation.
+            write_xyz: Write each relaxed shifted slab to an XYZ trajectory.
+            fix_normal: If True, atoms relax only within the fault plane. If
+                False, atoms relax only normal to the fault plane.
+            initial_shift: Initial fault translation in the oriented slab's
+                Cartesian frame, in Angstrom. Energies remain relative to the
+                unfaulted slab.
+
+        Returns:
+            StackingFaultCurve: Energies in J/m^2 relative to the unshifted slab
+            against the normalized reaction coordinate, labelled with ``label``.
+            Save it with :meth:`StackingFaultCurve.to_csv` and plot it with
+            :func:`atomdefectkit.plotting.plot_stacking_fault`.
         """
         slab = cut(
             self.atoms.copy(),
-            a,
-            b,
+            direction,
+            transverse_direction,
             clength=None,
             origo=(0, 0, 0),
-            nlayers=layers,
+            nlayers=n_layers,
             extend=1.0,
             tolerance=0.01,
             maxatoms=None,
         )
-        rotate(slab, a, (1, 0, 0), b, (0, 1, 0), center=(0, 0, 0))
-        slab = self._prepare_slab(slab)
-        slab = self._relax(slab, fmax=fmax, steps=steps, logfile="stacking_fault_slab_relax.log")
+        rotate(slab, direction, (1, 0, 0), transverse_direction, (0, 1, 0), center=(0, 0, 0))
+        slab = self._relax(slab, fmax=fmax, steps=max_steps, logfile="stacking_fault_slab_relax.log")
         slab.center(vacuum=10.0, axis=2)
 
         box = slab.get_cell()
         area = np.linalg.norm(np.cross(box[0], box[1]))
 
-        shift_distance = np.linalg.norm(np.asarray(a, dtype=float)) * distance
+        shift_distance = np.linalg.norm(np.asarray(direction, dtype=float)) * translation
         initial_shift = np.asarray(initial_shift, dtype=float)
         if initial_shift.shape != (3,) or not np.all(np.isfinite(initial_shift)):
             raise ValueError("initial_shift must contain three finite Cartesian components.")
         shift_indices = [atom.index for atom in slab if atom.position[2] > 0.5 * slab.cell[2][2]]
-        slide_step = shift_distance / num_steps
+        slide_step = shift_distance / n_points
 
-        miller_str = "-".join(map(str, miller))
-        xyz_path = self.path(f"{self.formula}_{miller_str}_StackingFault.xyz")
+        plane_label = "-".join(map(str, plane))
+        xyz_path = self.path(f"stacking_fault_{safe_label(self.material)}_{plane_label}.xyz")
         if write_xyz and os.path.exists(xyz_path):
             os.remove(xyz_path)
 
@@ -283,13 +218,13 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             else:
                 self._constrain_xy(reference)
             reference = self._relax(
-                reference, fmax=fmax, steps=steps,
+                reference, fmax=fmax, steps=max_steps,
                 logfile="stacking_fault_reference_relax.log",
             )
             reference_energy = EV_PER_A2_TO_J_PER_M2 * reference.get_potential_energy() / area
-        for i in range(num_steps + 1):
+        for i in range(n_points + 1):
             slab_shift = slab.copy()
-            slab_shift.positions[shift_indices] += initial_shift + [slide_step * i, 0, 0]
+            slab_shift.positions[shift_indices] += initial_shift + np.array([slide_step * i, 0.0, 0.0])
             if fix_normal:
                 self._constrain_normal(slab_shift)
             else:
@@ -297,7 +232,7 @@ class StackingFaultWorkflow(CalculatorWorkflow):
             slab_shift = self._relax(
                 slab_shift,
                 fmax=fmax,
-                steps=steps,
+                steps=max_steps,
                 logfile=f"stacking_fault_step_{i}.log",
             )
             defect_energy = EV_PER_A2_TO_J_PER_M2 * slab_shift.get_potential_energy() / area
@@ -309,44 +244,40 @@ class StackingFaultWorkflow(CalculatorWorkflow):
         energies -= energies[0] if reference_energy is None else reference_energy
         coords = np.linspace(0, 1, len(energies))
 
-        out_path = self.path(f"{self.formula}_{miller_str}_stacking_fault.out")
-        fig_path = self.path(f"{self.formula}_{miller_str}_stacking_fault.png")
-        summary_path = self.path(f"{self.formula}_stacking_fault_summary.txt")
+        return StackingFaultCurve.from_arrays(coords, energies, label=self.label)
 
-        with open(out_path, "w", encoding="utf-8") as file:
-            file.write("Reaction_Coordinate   Energy(mJ/m^2)\n")
-            for coord, energy in zip(coords, energies):
-                file.write(f"{coord:.4f}   {energy * J_TO_MJ:.4f}\n")
+    def calculate_slip_system(
+        self,
+        slip: SlipSystem,
+        lattice_constant: float,
+        *,
+        n_layers: int | None = None,
+        n_points: int | None = None,
+        **kwargs,
+    ) -> StackingFaultCurve:
+        """Calculate the stacking-fault curve of a slip system.
 
-        with open(summary_path, "a", encoding="utf-8") as file:
-            print(
-                f"{self.info:<12}{miller} Stacking_Fault: {max(energies) * J_TO_MJ:.4f} mJ/m^2",
-                file=file,
-            )
+        Args:
+            slip: Slip system; its ``layers`` and ``n_points`` are the defaults.
+            lattice_constant: Lattice constant in Angstrom.
+            n_layers: Slab layers. Defaults to ``slip.layers``, then
+                :data:`DEFAULT_N_LAYERS`.
+            n_points: Sliding increments. Defaults to ``slip.n_points``, then
+                :data:`DEFAULT_N_POINTS`.
+            **kwargs: Passed to :meth:`calculate`, e.g. ``fmax`` or ``initial_shift``.
 
-        curves = [{"x": coords, "y": energies * J_TO_MJ, "marker": "o", "label": self.info}]
-        reference_path = self._reference_curve_path(miller)
-        if reference_path is not None:
-            reference_curve = np.loadtxt(reference_path, delimiter=",")
-            reference_x, reference_y = self._format_reference_curve(reference_curve, miller)
-            curves.append(
-                {
-                    "x": reference_x,
-                    "y": reference_y,
-                    "marker": "s",
-                    "label": "DFT",
-                }
-            )
-
-        fig, _ = plot_xy_curves(
-            curves=curves,
-            xlabel="Reaction Coordinate",
-            ylabel="Energy (mJ/m²)",
-            title="Stacking-Fault Curve",
-            save_path=fig_path,
-            figsize=(5, 4),
-            show_legend=True,
+        Returns:
+            StackingFaultCurve: See :meth:`calculate`.
+        """
+        return self.calculate(
+            slip.direction,
+            slip.transverse_direction,
+            slip.plane,
+            slip.translation_distance(lattice_constant),
+            n_layers=n_layers or slip.layers or DEFAULT_N_LAYERS,
+            n_points=n_points or slip.n_points or DEFAULT_N_POINTS,
+            **kwargs,
         )
-        plt.close(fig)
 
-        return energies.tolist()
+
+__all__ = ["StackingFaultCurve", "StackingFaultWorkflow"]

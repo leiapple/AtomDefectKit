@@ -131,7 +131,7 @@ class AlloyBulkProperties(CalculatorWorkflow):
         self.elements = list(elements)
         self.properties = BasicProperties(model_name=model_name, model_parameters=model_parameters,
                                           device=device, calculator=calculator, working_dir=working_dir)
-        self.calculator = self.properties.get_calculator()
+        self.calculator = self.properties.calculator
         self.init_working_dir(working_dir, "alloy_bulk")
         self.size = tuple(int(value) for value in size)
         self.n_configs = int(n_configs)

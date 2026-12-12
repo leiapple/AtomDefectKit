@@ -17,7 +17,7 @@ def test_build_surface_slab_repeats_surface_cell():
 
     slab = build_surface_slab(
         atoms,
-        miller_indices=(1, 0, 0),
+        miller=(1, 0, 0),
         layers=4,
         repeat=(2, 2, 1),
         vacuum=6.0,

@@ -3,38 +3,69 @@
 from atomdefectkit.b2 import (
     B2Crystal,
     B2PeierlsBarrier,
-    B2SlipSystem,
     B2Workflow,
     estimate_sinusoidal_peierls_stress,
 )
 from atomdefectkit.basic_properties import BasicProperties
+from atomdefectkit.benchmarks import run_benchmark
 from atomdefectkit.interaction import SoluteDislocationInteraction
+from atomdefectkit.materials import (
+    CrystalPrototype,
+    Material,
+    available_materials,
+    get_material,
+    register_material,
+)
 from atomdefectkit.model_discovery import discover_models
 from atomdefectkit.model_loader import import_model_module, load_model
 from atomdefectkit.registry import MODEL_METADATA, MODEL_REGISTRY
-from atomdefectkit.stacking_fault import StackingFaultCurve, StackingFaultWorkflow
-from atomdefectkit.traction_separation import (
+from atomdefectkit.results import (
+    ElasticResult,
+    EOSResult,
+    PeierlsBarrierResult,
+    PhononResult,
+    PointDefectResult,
+    StackingFaultCurve,
+    SurfaceEnergyResult,
     TractionSeparationCurve,
-    TractionSeparationWorkflow,
+    TractionSeparationResult,
 )
+from atomdefectkit.stacking_fault import StackingFaultWorkflow
+from atomdefectkit.steps import BenchmarkContext, available_steps, register_step
+from atomdefectkit.traction_separation import TractionSeparationWorkflow
 
 __all__ = [
-    "B2Crystal",
-    "B2PeierlsBarrier",
-    "B2SlipSystem",
-    "B2Workflow",
-    "estimate_sinusoidal_peierls_stress",
     "MODEL_METADATA",
     "MODEL_REGISTRY",
+    "B2Crystal",
+    "B2PeierlsBarrier",
+    "B2Workflow",
     "BasicProperties",
+    "BenchmarkContext",
+    "CrystalPrototype",
+    "EOSResult",
+    "ElasticResult",
+    "Material",
+    "PeierlsBarrierResult",
+    "PhononResult",
+    "PointDefectResult",
     "SoluteDislocationInteraction",
     "StackingFaultCurve",
     "StackingFaultWorkflow",
+    "SurfaceEnergyResult",
     "TractionSeparationCurve",
+    "TractionSeparationResult",
     "TractionSeparationWorkflow",
+    "available_materials",
     "available_model_metadata",
     "available_models",
+    "available_steps",
+    "estimate_sinusoidal_peierls_stress",
+    "get_material",
     "load_model",
+    "register_material",
+    "register_step",
+    "run_benchmark",
 ]
 
 
@@ -53,6 +84,8 @@ def available_model_metadata() -> dict:
     return dict(MODEL_METADATA)
 
 
-def main() -> None:
-    """Command-line entry point; see ``scripts/run_benchmark.py`` for the benchmark driver."""
-    print("AtomDefectKit: see `python scripts/run_benchmark.py --help` for the benchmark driver.")
+def main(argv=None) -> None:
+    """Command-line entry point; see :func:`atomdefectkit.cli.main`."""
+    from atomdefectkit.cli import main as cli_main
+
+    cli_main(argv)

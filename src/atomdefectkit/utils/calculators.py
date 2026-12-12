@@ -17,7 +17,7 @@ class ScalarEnergyCalculator(Calculator):
     def __init__(self, calculator):
         super().__init__()
         self.calculator = calculator
-        self.implemented_properties = list(calculator.implemented_properties)
+        self.implemented_properties = list(getattr(calculator, "implemented_properties", ["energy", "forces"]))
 
     def calculate(
         self,
@@ -25,6 +25,7 @@ class ScalarEnergyCalculator(Calculator):
         properties=("energy",),
         system_changes=all_changes,
     ):
+        """Delegate to the wrapped calculator and copy its results."""
         super().calculate(atoms, properties, system_changes)
         self.calculator.calculate(atoms, properties, system_changes)
         self.results = dict(self.calculator.results)
@@ -42,7 +43,13 @@ class ScalarEnergyCalculator(Calculator):
 
 
 def ensure_scalar_energy_calculator(calculator):
-    """Return an ASE calculator that exposes scalar total energies."""
-    if isinstance(calculator, ScalarEnergyCalculator):
+    """Return an ASE calculator that exposes scalar total energies.
+
+    ``None``, objects that are not ASE calculators, and calculators that are
+    already wrapped are returned unchanged.
+    """
+    if calculator is None or isinstance(calculator, ScalarEnergyCalculator):
+        return calculator
+    if not isinstance(calculator, Calculator):
         return calculator
     return ScalarEnergyCalculator(calculator)

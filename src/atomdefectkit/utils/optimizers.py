@@ -1,4 +1,19 @@
-"""Shared ASE optimizer helpers."""
+"""Shared ASE optimizer helpers.
+
+Cell filters, as used in the package:
+
+* ``"frechet"`` (:class:`ase.filters.FrechetCellFilter`): relaxes positions and
+  the cell together with a well-conditioned cell parametrization. Use it for
+  any combined relaxation, e.g. the NEB endpoints.
+* ``"unitcell"`` (:class:`ase.filters.UnitCellFilter`): the older filter;
+  traction separation still uses it with a mask so that only the cell
+  vector normal to the surface changes, which keeps earlier results reproducible.
+* ``"strain"`` (:class:`ase.filters.StrainFilter`): the cell only, with fixed
+  fractional positions.
+
+The bulk lattice constant is not relaxed with a filter; :mod:`atomdefectkit.bulk`
+fits an equation of state instead.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +27,8 @@ OPTIMIZER_REGISTRY = {
     "SCIPYFMINCG": SciPyFminCG,
 }
 
+#: Alternative spellings of the optimizer names (upper case).
 OPTIMIZER_ALIASES = {
-    "FIRE": "FIRE",
-    "BFGS": "BFGS",
-    "LBFGS": "LBFGS",
-    "SCIPYFMINCG": "SCIPYFMINCG",
     "SCIPY_FMIN_CG": "SCIPYFMINCG",
     "SCIPY-FMIN-CG": "SCIPYFMINCG",
     "SCIPY FMIN CG": "SCIPYFMINCG",
@@ -36,7 +48,7 @@ def normalize_optimizer_name(optimizer: str) -> str:
         ValueError: If the requested optimizer is not supported.
     """
     name = optimizer.upper()
-    canonical_name = OPTIMIZER_ALIASES.get(name)
+    canonical_name = OPTIMIZER_ALIASES.get(name, name)
     if canonical_name not in OPTIMIZER_REGISTRY:
         allowed = "', '".join(OPTIMIZER_REGISTRY)
         raise ValueError(f"Optimizer must be '{allowed}', not {optimizer}")
@@ -112,4 +124,34 @@ def relax(
     if steps is not None:
         run_kwargs["steps"] = steps
     build_optimizer(target, optimizer, logfile=logfile).run(**run_kwargs)
+    return atoms
+
+
+def relax_two_stage(
+    atoms,
+    calculator=None,
+    fmax_fire=0.01,
+    fmax_bfgs=0.001,
+    logfile_prefix=None,
+    optimizers=("FIRE", "BFGS"),
+):
+    """Relax atomic positions with a robust optimizer, then refine with a fast one.
+
+    Args:
+        atoms: Structure to relax in place.
+        calculator: Optional calculator attached before relaxing.
+        fmax_fire: Force threshold for the first stage.
+        fmax_bfgs: Force threshold for the second stage.
+        logfile_prefix: Optional path prefix; logs go to
+            ``<prefix>_<optimizer>_relax.log`` for each stage (``fire`` and
+            ``bfgs`` by default). ``None`` writes no logs.
+        optimizers: Optimizer names of the two stages.
+
+    Returns:
+        ase.Atoms: The relaxed ``atoms``.
+    """
+    for optimizer, fmax in zip(optimizers, (fmax_fire, fmax_bfgs), strict=True):
+        name = normalize_optimizer_name(optimizer)
+        logfile = None if logfile_prefix is None else f"{logfile_prefix}_{name.lower()}_relax.log"
+        relax(atoms, calculator, name, fmax=fmax, logfile=logfile)
     return atoms

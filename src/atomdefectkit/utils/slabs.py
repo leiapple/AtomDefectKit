@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from ase.build import surface
 
+from atomdefectkit.utils.deprecation import renamed_kwargs
 
+
+@renamed_kwargs(miller_indices="miller")
 def build_surface_slab(
     structure,
-    miller_indices,
+    miller,
     layers,
     repeat=(1, 1, 1),
     vacuum=0.0,
@@ -17,7 +20,7 @@ def build_surface_slab(
 
     Args:
         structure: Bulk structure used to generate the slab.
-        miller_indices: Surface Miller index passed to ``ase.build.surface``.
+        miller: Surface Miller index passed to ``ase.build.surface``.
         layers: Number of atomic layers in the slab.
         repeat: Repetition counts along the slab cell vectors.
         vacuum: Vacuum spacing added by ``ase.build.surface`` in Angstrom.
@@ -29,7 +32,7 @@ def build_surface_slab(
     surface_vacuum = None if vacuum <= 0.0 else vacuum
     slab = surface(
         structure,
-        miller_indices,
+        miller,
         layers=layers,
         periodic=True,
         vacuum=surface_vacuum,

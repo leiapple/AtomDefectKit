@@ -1,3 +1,5 @@
+"""PACE/ACE potentials from a local ``.yaml`` or ``.yace`` file (``pyace`` backend)."""
+
 from atomdefectkit.registry import register_model
 
 

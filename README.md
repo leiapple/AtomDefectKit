@@ -1,324 +1,113 @@
-## AtomDefectKit
+# AtomDefectKit
 
 ![AtomDefectKit logo](assets/atomdefectkit_logo_primary.png)
 
-`AtomDefectKit` is a Python package for atomistic defect simulations and analysis, with the current workflows focused on BCC metals, screw dislocations, and related defect physics.
+AtomDefectKit is a Python package for atomistic simulations of crystal
+defects with machine-learned interatomic potentials (MLIPs) or any other ASE
+calculator. It computes the properties that control plasticity and fracture,
+such as point-defect and surface energies, stacking faults,
+traction-separation curves, and screw and edge dislocations. It compares them
+with packaged DFT reference data.
 
-Current migrated components:
+Documentation: [atomdefectkit.readthedocs.io](https://atomdefectkit.readthedocs.io/)
 
-- basic PACE-backed property and point-defect calculations
-- model loading through a registry-based `models/` package
-- screw dislocation setup and DD-map workflows
-- NEB-based Peierls barrier workflow
-- PACE training-log analysis and benchmark plotting
-- stacking-fault and traction-separation curve containers
+## What it covers
 
-### Package layout
+| Calculation | BCC (V, Nb, Ta, Mo, W) | B2 (NiAl, CoTi, FeAl) |
+| --- | --- | --- |
+| EOS, lattice constant, elastic constants | yes | yes |
+| Vacancy formation energy | yes | yes |
+| Interstitial formation energies | yes | no |
+| Surface energies | yes | yes |
+| Phonon dispersion | yes | no |
+| Generalized stacking-fault curves | {110}, {112} | La Rosa et al. (2025) gamma lines |
+| Traction-separation curves, adsorbate coverage scans | yes | no |
+| Screw-dislocation dipole, Peierls barrier (NEB), core trajectory | yes | from supplied endpoints |
+| Edge and screw dislocation monopoles, core energies | no | yes |
+| Packaged DFT reference data | yes | no |
 
-```text
-src/atomdefectkit/
-  basic_properties.py     # EOS, elastic constants, point defects, surfaces, phonons
-  stacking_fault.py       # generalized stacking-fault curves
-  traction_separation.py  # traction-separation curves, incl. H coverage
-  screw.py                # BCC screw-dislocation dipoles and DD maps
-  neb.py                  # Peierls barrier NEB and core trajectory
-  benchmarks.py           # run_bcc_benchmark(): every workflow for one element
-  model_loader.py         # load_model(): build a calculator from a backend
-  models/                 # one registered loader per MLIP backend
-  data/                   # packaged DFT reference data + reference_path()
-  units.py                # named unit conversions
-  utils/                  # optimizers/relax, paths, plotting, slabs, progress
-scripts/
-  run_benchmark.py        # command-line benchmark driver for any backend
-  slurm_run_model_test.sh # SLURM template
-```
+Crystal structures are defined in a materials layer, so a new structure or
+material needs no workflow changes. Calculations a structure does not define
+are skipped.
 
-### Model registration note
+## Install
 
-The registry-based model-loading pattern used in `src/atomdefectkit/models/`
-and `atomdefectkit.load_model()` follows the same general idea used in
-[MoltenSaltCalc](https://github.com/leiapple/MoltenSaltCalc/tree/main), where
-individual model modules register themselves and are then exposed through a
-shared loader interface.
-
-### PACE calculator note
-
-The atomistic PACE calculator used for BCC potentials is available through the optional `pace` dependency group. It is installed from the upstream `ICAMS/python-ace` repository instead of the unrelated package that is published on PyPI as `pyace`.
-
-### Managing model environments with uv
-
-This project uses `uv` for Python and dependency management. The package is tested on Python 3.11, 3.12, and 3.13. If the system Python is not suitable, let `uv` install and pin Python:
+Install one MLIP backend per environment, because the backends pin
+incompatible dependencies. With [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv python install 3.11
-uv python pin 3.11
-```
-
-The core package and most model backends are tested on Python 3.11-3.13. The
-optional `pace` extra currently depends on `pyace`, which should be treated as
-Python 3.11 only until its upstream packaging catches up.
-
-Install the base environment with:
-
-```bash
-uv sync
-```
-
-Once the package is published to PyPI, the equivalent base install will be:
-
-```bash
-pip install atomdefectkit
-```
-
-Each MLIP backend is exposed as an optional dependency extra. These extras are intentionally marked as mutually exclusive because the upstream model stacks often require incompatible versions of NumPy, PyTorch, TensorFlow, JAX, or CUDA helper packages. Sync one model backend at a time:
-
-```bash
-uv sync --extra fairchem
-uv run --extra fairchem python scripts/run_benchmark.py --model fairchem
-
-uv sync --extra mace
-uv run --extra mace python scripts/run_benchmark.py --model mace
-
-uv sync --extra 7net
-uv run --extra 7net python scripts/run_benchmark.py --model 7net
-
-uv sync --extra upet
-uv run --extra upet python scripts/run_benchmark.py --model upet
-
-uv sync --extra grace
-uv run --extra grace python scripts/run_benchmark.py --model grace
-
-uv sync --extra eqv3
-uv run --extra eqv3 python scripts/run_test_eqv3_adsorption.py --model-name eqV3-omat24-gradient
-```
-
-Once published to PyPI, install one backend extra in a fresh environment:
-
-```bash
-pip install "atomdefectkit[fairchem]"
-pip install "atomdefectkit[mace]"
-pip install "atomdefectkit[upet]"
-```
-
-For PACE-backed workflows, sync the PACE extra:
-
-```bash
-uv sync --extra pace
-uv run --extra pace python scripts/run_benchmark.py --model pace --model-params '{"potential_file": "/path/to/potential.yaml"}'
-```
-
-If you run `uv` from outside the repository, `--extra` has no effect unless you point `uv` at this project. Use `--project` with the path to the cloned repository:
-
-```bash
-uv sync --project /path/to/AtomDefectKit --extra upet
-uv run --project /path/to/AtomDefectKit --extra upet python /path/to/AtomDefectKit/scripts/run_benchmark.py --model upet
-uv run --project /path/to/AtomDefectKit --extra upet python /path/to/AtomDefectKit/scripts/run_benchmark.py --model upet --element V,Nb,Ta,Mo,W
-```
-
-If you do not want to run inside the repository checkout, create a clean working
-directory elsewhere and install directly from GitHub into a dedicated virtual
-environment. This is a good fit for HPC scratch space such as
-`/scratch-shared/$USER`:
-
-```bash
-mkdir -p /scratch-shared/$USER/atomdefectkit-upet
-cd /scratch-shared/$USER/atomdefectkit-upet
-
-uv python install 3.11
 uv venv --python 3.11
 source .venv/bin/activate
-
-export UV_CACHE_DIR=/scratch-shared/$USER/uv-cache
-export HF_HOME=/scratch-shared/$USER/huggingface
-export TORCH_HOME=/scratch-shared/$USER/torch
-export MPLCONFIGDIR=/scratch-shared/$USER/matplotlib
-
-uv pip install "atomdefectkit[upet] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-```
-
-Use the same pattern for other backends by swapping the extra:
-
-```bash
 uv pip install "atomdefectkit[mace] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install "atomdefectkit[7net] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install "atomdefectkit[fairchem] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install "atomdefectkit[grace] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install "atomdefectkit[eqv3] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
 ```
 
-The `pace` backend should stay on Python 3.11:
+The extras are `7net`, `chgnet`, `fairchem`, `grace`, `mace`,
+`mattersim`, `nequip`, `nequix`, `pace` and `upet`. See
+[Installation](https://atomdefectkit.readthedocs.io/en/latest/installation.html)
+for repository checkouts, HPC and backend notes.
+
+## Quick start
+
+Run the benchmark from the command line:
 
 ```bash
-uv pip install "atomdefectkit[pace] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
+atomdefectkit --model mace --material W
+atomdefectkit --model upet --material V,Nb,Ta,Mo,W --steps basic,stacking_fault
+atomdefectkit --model pace --model-params '{"potential_file": "potential.yaml"}' \
+    --material Nb --steps basic,screw
 ```
 
-The `eqv3` extra is aligned with the upstream Equiformer v3 environment guide
-from Atomic Architects and should currently be treated as Python 3.11 only,
-with
-`torch==2.7.1`, `torchvision==0.22.1`, `torchaudio==2.7.1`,
-`ase==3.25.0`, `e3nn==0.5.6`, `lmdb==1.7.3`, `numba==0.61.2`,
-`numpy==2.2.6`, `orjson==3.11.1`, `pandas==2.3.1`,
-`pymatgen==2025.6.14`, `pyyaml==6.0.2`, `scipy==1.16.1`,
-`submitit==1.5.3`, `tensorboard==2.20.0`, `timm==0.4.12`,
-`torch-geometric`, `tqdm==4.67.1`, `wandb==0.21.0`, and the
-`fairchem-core` package from the Atomic Architects `equiformer_v3`
-repository. It is packaged in this project for Linux only.
-
-For the closest match to the upstream EqV3 evaluation environment, install the
-supplemental pinned requirements in this repository after syncing the extra:
+Results go to `Test_<material>_<model>/`. Compare them with the packaged DFT
+data:
 
 ```bash
-uv sync --extra eqv3
-uv pip install -r requirements/eqv3.txt
+python scripts/compare_with_dft.py Test_W_mace
 ```
 
-The lower-level PyG companion wheels such as `pyg_lib`, `torch-scatter`,
-`torch-sparse`, `torch-cluster`, and `torch-spline-conv` still need the
-upstream wheel-index installation commands when your platform requires them.
-On CUDA systems, use the matching PyTorch and PyG wheel commands recommended by
-the upstream EqV3 project when your cluster requires a specific CUDA build:
-
-```bash
-uv pip install torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-uv pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f https://data.pyg.org/whl/torch-2.7.0+cu128.html
-uv pip install torch_geometric
-uv pip install "atomdefectkit[eqv3] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install -r requirements/eqv3.txt
-```
-
-If you want to install EqV3 directly from GitHub on HPC, this is the intended order:
-
-```bash
-uv pip install torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-uv pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f https://data.pyg.org/whl/torch-2.7.0+cu128.html
-uv pip install torch_geometric
-uv pip install "atomdefectkit[eqv3] @ git+https://github.com/leiapple/AtomDefectKit.git@main"
-uv pip install -r requirements/eqv3.txt
-```
-
-If you want to keep separate persistent virtual environments for different models, set `UV_PROJECT_ENVIRONMENT` per backend:
-
-```bash
-UV_PROJECT_ENVIRONMENT=.venv-fairchem uv sync --extra fairchem
-UV_PROJECT_ENVIRONMENT=.venv-fairchem uv run --extra fairchem python scripts/run_benchmark.py --model fairchem
-
-UV_PROJECT_ENVIRONMENT=.venv-mace uv sync --extra mace
-UV_PROJECT_ENVIRONMENT=.venv-mace uv run --extra mace python scripts/run_benchmark.py --model mace
-```
-
-On HPC systems, it is usually helpful to put caches on scratch storage:
-
-```bash
-export UV_CACHE_DIR=$SCRATCH/uv-cache
-export HF_HOME=$SCRATCH/huggingface
-export TORCH_HOME=$SCRATCH/torch
-export MPLCONFIGDIR=$SCRATCH/matplotlib
-```
-
-The repository includes a SLURM template for model test workflows:
-
-```bash
-# Five-element UPET run: V, Nb, Ta, Mo, W
-sbatch --export=ALL,MODEL=upet scripts/slurm_run_model_test.sh
-
-# Single-element MACE run
-sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_model_test.sh
-```
-
-Set `PROJECT_DIR=/path/to/AtomDefectKit` in `--export` if you submit the job
-from outside the repository.
-
-All backends share one driver, `scripts/run_benchmark.py`, which calls
-`atomdefectkit.benchmarks.run_bcc_benchmark`. Pass a comma-separated
-`--element` list to loop over several elements, `--steps` to run a subset of
-`basic,phonon,stacking_fault,traction_separation,screw`, and `--model-params`
-to override the per-model preset:
-
-```bash
-uv run --extra pace python scripts/run_benchmark.py --model pace \
-  --model-params '{"potential_file": "/path/to/output_potential.yaml"}' \
-  --label ACE2025 --element Nb --steps basic,screw
-```
-
-Load a model calculator:
+Or from Python, with any ASE calculator:
 
 ```python
 import atomdefectkit
-from atomdefectkit import BasicProperties
+from atomdefectkit import run_benchmark
 
-calc = atomdefectkit.load_model(
-    "pace",
-    {"potential_file": "/path/to/potential.yaml"},
-)
-workflow = BasicProperties(calculator=calc)
+calc = atomdefectkit.load_model("mace", {"model_task": "omat_pbe"}, device="cuda")
+run_benchmark(calc, "W", working_dir="Test_W_mace", label="MACE")
 ```
 
-Available bundled model loaders currently include:
+The notebooks in `examples/notebooks/` run in seconds with the W EAM
+potential in `tests/data/`.
 
-- `7net`
-- `chgnet`
-- `fairchem`
-- `grace`
-- `mace`
-- `mattersim`
-- `nequip`
-- `nequix`
-- `eqv3`
-- `pace`
-- `upet`
+## Documentation
 
-Inspect available loaders programmatically:
+- [Getting started](https://atomdefectkit.readthedocs.io/en/latest/getting-started.html)
+- [Workflows](https://atomdefectkit.readthedocs.io/en/latest/workflows.html) and [B2 compounds](https://atomdefectkit.readthedocs.io/en/latest/b2.html)
+- [Units and conventions](https://atomdefectkit.readthedocs.io/en/latest/conventions.html) and [output files](https://atomdefectkit.readthedocs.io/en/latest/outputs.html)
+- [API reference](https://atomdefectkit.readthedocs.io/en/latest/api.html)
+- [Changelog](CHANGELOG.md)
 
-```python
-import atomdefectkit
-
-print(atomdefectkit.available_models())
-print(atomdefectkit.available_model_metadata())
-```
-
-If you want to add a new backend, the easiest path is to follow the existing
-per-model modules in `src/atomdefectkit/models/` and keep the same
-registry-based pattern.
-
-The package now bundles the reference DFT JSON files used by
-`BasicProperties.plot_comparison()`, so installed workflows can generate
-comparison plots even when they are launched from a different working directory
-or from outside the source tree.
-
-### Documentation
-
-The repository now includes a basic Read the Docs setup based on the v2
-configuration file format:
-
-- Documentation website: [atomdefectkit.readthedocs.io](https://atomdefectkit.readthedocs.io/)
-- `.readthedocs.yaml`
-- `docs/conf.py`
-- `docs/index.rst`
-- `docs/getting-started.rst`
-- `docs/api.rst`
-
-To build the documentation locally:
+Build the documentation locally with
 
 ```bash
 uv run --with sphinx --with sphinx-rtd-theme sphinx-build -b html docs docs/_build/html
 ```
 
-### Release checklist
-
-Before publishing to PyPI, run the lightweight checks:
+## Development
 
 ```bash
-uv lock --check
-uv run --group dev pytest
-uv build --no-sources
+uv sync --group dev
+uv run pytest
+uv run ruff check .
 ```
 
-Publish releases from a clean tagged commit. PyPI Trusted Publishing through GitHub Actions is preferred; for a manual upload with uv, use:
+Model loaders register themselves from `src/atomdefectkit/models/`, following
+the pattern of [MoltenSaltCalc](https://github.com/leiapple/MoltenSaltCalc).
+To add a backend, copy one of the existing modules.
 
-```bash
-uv publish
-```
+## References
 
-### Notes
-
-This first migration pass keeps the code close to the existing source projects so functionality is preserved while the package structure becomes cleaner. A follow-up cleanup pass should standardize APIs, add tests, and separate reusable library code from workflow scripts more sharply.
+- B2 dislocations and gamma lines: La Rosa et al., *Acta Materialia* 301,
+  121561 (2025).
+- W EAM potential used in tests and notebooks (`tests/data/w_eam4.fs`):
+  M.-C. Marinica et al., *J. Phys.: Condens. Matter* 25, 395502 (2013).
+- NiAl EAM potential (`tests/data/NiAl_Mishin2009.eam.alloy`):
+  G. P. Purja Pun and Y. Mishin, *Phil. Mag.* 89, 3245 (2009).

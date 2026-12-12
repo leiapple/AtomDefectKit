@@ -36,8 +36,8 @@ from ase.neighborlist import neighbor_list
 from scipy.spatial import Delaunay
 
 from atomdefectkit.basic_properties import BasicProperties
-from atomdefectkit.data import reference_path
-from atomdefectkit.screw import BCCScrewDislocation
+from atomdefectkit.data import reference_file
+from atomdefectkit.screw import ScrewDislocation
 from atomdefectkit.utils.optimizers import relax
 from atomdefectkit.utils.paths import CalculatorWorkflow
 
@@ -256,7 +256,7 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
             calculator=calculator,
             working_dir=working_dir,
         )
-        self.calculator = self.properties.get_calculator()
+        self.calculator = self.properties.calculator
         self.init_working_dir(working_dir, "interaction")
         self._a0 = lattice_constant
         self._initial_a0 = initial_lattice_constant
@@ -335,15 +335,15 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
         if key in self._cells:
             return self._cells[key]
 
-        screw = BCCScrewDislocation(self.host, self.lattice_constant, self.elastic_constants,
+        screw = ScrewDislocation(self.host, self.lattice_constant, self.elastic_constants,
                                     self.calculator, working_dir=self.working_dir)
         dislocation = screw.create_dislocation_object()
         base_system, relaxed_system = screw.relax_dislocation_dipole(
             dislocation,
-            disloc_center=(valley * self.valley_spacing, 0.0, 0.0),
+            center=(valley * self.valley_spacing, 0.0, 0.0),
             fmax=self.fmax,
             optimizer=self.optimizer,
-            steps=self.steps,
+            max_steps=self.steps,
             sizemults=(*self.sizemults, line_repeat),
             logfile=f"dipole_{line_repeat}b_v{valley}_relax.log" if valley else f"dipole_{line_repeat}b_relax.log",
         )
@@ -765,7 +765,7 @@ class SoluteDislocationInteraction(CalculatorWorkflow):
 
 def load_line_concentration_reference(host: str = "W", solute: str = "C") -> pd.DataFrame:
     """Return packaged interaction energies versus line concentration, if available."""
-    path = reference_path("interaction", f"{host}_{solute}_line_concentration.csv")
+    path = reference_file(host, "interaction", f"{solute}_line_concentration")
     if path is None:
         raise KeyError(f"No line-concentration reference data for {host}-{solute}.")
     return pd.read_csv(path)

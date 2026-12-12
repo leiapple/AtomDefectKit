@@ -1,76 +1,79 @@
 Examples and scripts
 ====================
 
-Benchmark driver
-----------------
+Benchmark command
+-----------------
 
-``scripts/run_benchmark.py`` runs the full BCC defect benchmark for any
-registered model backend. It calls ``atomdefectkit.benchmarks.run_bcc_benchmark``,
-which performs:
+``atomdefectkit`` runs the defect benchmark for any registered model backend
+and material. It calls :func:`atomdefectkit.benchmarks.run_benchmark`, which
+performs the steps below that the material's crystal prototype defines:
 
-* lattice-constant relaxation and EOS fitting
+* lattice-constant relaxation and EOS fit
 * elastic constants
 * vacancy and interstitial formation energies
 * surface energies
 * phonon dispersion
-* stacking fault calculations
-* traction-separation calculations
-* screw-dislocation and NEB calculations, when the elastic tensor is stable
+* stacking-fault curves
+* traction-separation curves
+* screw-dislocation dipoles and the Peierls barrier NEB, when the elastic
+  constants are mechanically stable
 
-Each backend has a parameter preset (``MODEL_PRESETS`` in the script). Use
-``--model-params`` to override it, ``--steps`` to run a subset, and a
-comma-separated ``--element`` list to loop over the project BCC set
-(``V``, ``Nb``, ``Ta``, ``Mo``, ``W``).
-
-Running from a repository checkout
-----------------------------------
+Each backend has a parameter preset (``atomdefectkit.cli.MODEL_PRESETS``).
+``--model-params`` overrides it, ``--steps`` runs a subset,
+``--step-options`` changes step options, and a comma-separated
+``--material`` list loops over registered materials. An unregistered
+material needs ``--initial-a0`` (and ``--structure b2`` for a compound).
 
 .. code-block:: bash
 
-   uv sync --extra mace
-   uv run --extra mace python scripts/run_benchmark.py --model mace --element V --initial-a0 2.997
+   uv run --extra mace atomdefectkit --model mace --material V --initial-a0 2.997
 
-   # All five BCC elements with UPET
-   uv run --extra upet python scripts/run_benchmark.py --model upet --element V,Nb,Ta,Mo,W
+   # All five BCC metals with UPET
+   uv run --extra upet atomdefectkit --model upet --material V,Nb,Ta,Mo,W
 
    # A local ACE potential, basic properties and screw dislocation only
-   uv run --extra pace python scripts/run_benchmark.py --model pace \
+   uv run --extra pace atomdefectkit --model pace \
      --model-params '{"potential_file": "/path/to/output_potential.yaml"}' \
-     --label ACE2025 --element Nb --steps basic,screw
+     --label ACE2025 --material Nb --steps basic,screw
 
-Running from outside the repository
------------------------------------
+   # Finer stacking-fault curves
+   atomdefectkit --model mace --material W --steps stacking_fault \
+     --step-options '{"stacking_fault": {"n_points": {"110": 40}}}'
 
-.. code-block:: bash
+``python scripts/run_benchmark.py`` is the same command, kept for existing
+job scripts. ``scripts/slurm_run_benchmark.sh`` submits it on a cluster
+(:doc:`installation`).
 
-   uv run --project /path/to/AtomDefectKit --extra upet \
-     python /path/to/AtomDefectKit/scripts/run_benchmark.py --model upet --element V,Nb,Ta,Mo,W
+Other scripts
+-------------
 
-SLURM usage
------------
+``scripts/compare_with_dft.py``
+   Overlays one or more finished runs on the packaged DFT data
+   (:doc:`workflows`).
 
-The repository includes ``scripts/slurm_run_model_test.sh`` as a starting point
-for cluster submission. ``MODEL`` and ``ELEMENTS`` select the run:
+``scripts/run_b2_grace.py``
+   B2 bulk properties, gamma lines and an optional Peierls barrier with a
+   GRACE model (:doc:`b2-grace`).
 
-.. code-block:: bash
+``scripts/run_b2_dislocations.py``
+   La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential
+   (:doc:`b2`).
 
-   sbatch --export=ALL,MODEL=upet scripts/slurm_run_model_test.sh
+Notebooks
+---------
 
-   sbatch --export=ALL,MODEL=mace,ELEMENTS=V scripts/slurm_run_model_test.sh
+``examples/notebooks/`` has three notebooks that use the Marinica W EAM
+from ``tests/data`` and run in seconds on a laptop:
 
-Documentation-local example
----------------------------
+``basic_properties.ipynb``
+   Lattice constant, elastic constants, vacancy and surface energies.
 
-A minimal programmatic usage pattern is:
+``stacking_fault.ipynb``
+   A {110} stacking-fault curve.
 
-.. code-block:: python
+``traction_separation.ipynb``
+   A traction-separation curve, and how to run an adsorbate coverage scan
+   with a potential that describes the adsorbate.
 
-   import atomdefectkit
-   from atomdefectkit import BasicProperties
-
-   calc = atomdefectkit.load_model(
-       "pace",
-       {"potential_file": "/path/to/potential.yaml"},
-   )
-
-   workflow = BasicProperties(calculator=calc, working_dir="Test_Nb_pace")
+Start Jupyter from ``examples/notebooks/`` with the ``dev`` group installed
+(``uv sync --group dev``).
