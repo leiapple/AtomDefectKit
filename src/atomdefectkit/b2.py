@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 from ase import Atoms
 from ase.data import atomic_numbers
+from ase.geometry import find_mic
 
 from atomdefectkit import plotting
 from atomdefectkit.basic_properties import BasicProperties
@@ -25,10 +27,12 @@ from atomdefectkit.materials import (
     SlipSystem,
 )
 from atomdefectkit.neb import DEFAULT_MODEL_LABEL, DEFAULT_N_IMAGES, PeierlsBarrier
+from atomdefectkit.quadrupole import B2_QUADRUPOLE_GEOMETRIES, build_quadrupole_cell
 from atomdefectkit.results import GammaSurface, PeierlsBarrierResult, StackingFaultCurve
 from atomdefectkit.stacking_fault import DEFAULT_MAX_STEPS, DEFAULT_N_LAYERS, DEFAULT_N_POINTS
 from atomdefectkit.units import EV_PER_A3_TO_GPA
 from atomdefectkit.utils.deprecation import renamed_kwargs
+from atomdefectkit.utils.optimizers import relax
 from atomdefectkit.utils.paths import safe_label
 
 
@@ -442,6 +446,107 @@ class B2Workflow:
         """Return the (110) 1/2<111> APB energy in J/m^2 from the tilt cell."""
         workflow = self.create_gamma_surface_workflow(lattice_constant=lattice_constant, n_layers=n_layers)
         return workflow.fault_energy(*B2_APB_POSITION, fmax=fmax, max_steps=max_steps)
+
+    def calculate_peierls_barrier(
+        self,
+        dislocation: str,
+        elastic_constants,
+        *,
+        lattice_constant: float | None = None,
+        n_glide: int = 8,
+        line_repeats: int = 1,
+        n_images: int = 9,
+        fmax: float = 1e-3,
+        neb_fmax: float = 5e-3,
+        max_steps: int = 5000,
+        label: str = DEFAULT_MODEL_LABEL,
+    ) -> dict:
+        """Peierls barrier of one dislocation type from NEB in a periodic quadrupole.
+
+        Both cores of the dipole glide by one Peierls period ``lambda``, the
+        shortest lattice translation along the glide direction; the cell is
+        fixed. Outputs go to ``peierls_barrier/<dislocation>/``.
+
+        Args:
+            dislocation: Key of :data:`atomdefectkit.quadrupole.B2_QUADRUPOLE_GEOMETRIES`.
+            elastic_constants: 6x6 elastic constants in GPa, used for the
+                anisotropic displacement field.
+            lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
+            n_glide: Minimum dipole separation in Peierls periods.
+            line_repeats: Lattice periods along the line.
+            n_images: NEB images, endpoints included.
+            fmax: Force tolerance for the endpoints, eV/Angstrom.
+            neb_fmax: Force tolerance for the NEB, eV/Angstrom.
+            max_steps: Maximum optimizer steps.
+            label: Model label for the plot.
+
+        Returns:
+            dict: ``E_P`` per unit length both as the peak-to-valley barrier and
+            as the sinusoidal amplitude (half of it), the Burgers vector
+            ``b``, the period ``lambda``, and ``tau_P = 2 pi E_amp / (b lambda)``,
+            which is Lorenzo's ``2 pi E_P / b^2`` when ``lambda = b``.
+        """
+        if dislocation not in B2_QUADRUPOLE_GEOMETRIES:
+            raise ValueError(f"Unknown dislocation '{dislocation}'; choose from {sorted(B2_QUADRUPOLE_GEOMETRIES)}.")
+        geometry = B2_QUADRUPOLE_GEOMETRIES[dislocation]
+        a0 = self.crystal.lattice_constant if lattice_constant is None else lattice_constant
+        bulk = self.build_bulk()
+        bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
+        quadrupole = build_quadrupole_cell(
+            bulk, geometry, elastic_constants, n_glide=n_glide, line_repeats=line_repeats
+        )
+        initial = quadrupole.configuration(0.0)
+        final = quadrupole.configuration(quadrupole.glide_distance)
+        workflow = B2PeierlsBarrier(
+            initial_config=initial,
+            final_config=final,
+            calculator=self.calculator,
+            label=label,
+            n_images=n_images,
+            working_dir=self.working_dir / "peierls_barrier" / safe_label(dislocation),
+            dislocation_count=2,
+        )
+        for name, atoms in (("initial", initial), ("final", final)):
+            relax(atoms, self.calculator, fmax=fmax, steps=max_steps, logfile=workflow.path(f"{name}_relax.log"))
+        displacement, _ = find_mic(final.positions - initial.positions, initial.cell, pbc=True)
+        endpoint_shift = float(np.linalg.norm(displacement, axis=1).max())
+        endpoint_difference = float(final.get_potential_energy() - initial.get_potential_energy())
+        if endpoint_shift < 0.1:
+            warnings.warn(
+                f"{dislocation}: the relaxed endpoints are the same structure (largest atomic "
+                f"difference {endpoint_shift:.3f} A); the cores moved during relaxation. "
+                "Use a larger cell (n_glide) or check the core site.",
+                stacklevel=2,
+            )
+        workflow.run_neb(fmax=neb_fmax, max_steps=max_steps, require_same_cell=True)
+        profile = workflow.barrier_profile()
+        profile.to_csv(workflow.path("barrier_profile.csv"), index=False)
+        workflow.plot_barrier(compound=self.crystal.formula)
+
+        line_length = quadrupole.line_length
+        burgers = float(np.linalg.norm(geometry.burgers) * a0)
+        period = quadrupole.glide_distance
+        barrier = float(profile["relative_energy_per_dislocation_eV"].max())
+        peak_to_valley = barrier / line_length
+        return {
+            "dislocation": dislocation,
+            "character": geometry.character,
+            "burgers_A": burgers,
+            "peierls_period_A": period,
+            "line_length_A": line_length,
+            "n_atoms": len(initial),
+            "dipole_separation_A": quadrupole.separation,
+            "barrier_eV_per_dislocation": barrier,
+            "E_P_peak_to_valley_eV_per_A": peak_to_valley,
+            "E_P_amplitude_eV_per_A": 0.5 * peak_to_valley,
+            "tau_P_sinusoidal_GPa": estimate_sinusoidal_peierls_stress(
+                barrier, line_length_angstrom=line_length, burgers_angstrom=burgers,
+                migration_period_angstrom=period, energy_definition="peak_to_valley",
+            ),
+            "endpoint_energy_difference_eV": endpoint_difference,
+            "endpoint_max_atomic_shift_A": endpoint_shift,
+            "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
+        }
 
     @renamed_kwargs(model_label="label", replicas="n_images")
     def create_peierls_workflow(
