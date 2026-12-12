@@ -128,7 +128,12 @@ def cubic_elastic_summary(cij) -> dict:
 
 
 class B2PeierlsBarrier(PeierlsBarrier):
-    """Endpoint-based NEB that requires an explicit dislocation multiplicity."""
+    """Endpoint-based NEB that requires an explicit dislocation multiplicity.
+
+    Outputs go directly into ``working_dir``, with no ``screw_disloc/`` layer.
+    """
+
+    output_subdir = ""
 
     def __init__(self, *args, dislocation_count: int, **kwargs) -> None:
         super().__init__(*args, dislocation_count=dislocation_count, **kwargs)

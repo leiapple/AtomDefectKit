@@ -11,6 +11,8 @@
 - `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
   dislocations, used for fixed-cell NEB Peierls barriers.
 - `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- `B2PeierlsBarrier` writes straight into its working directory (no
+  `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
 - Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference
   values); `docs/b2-grace.rst` removed; README shortened.
 

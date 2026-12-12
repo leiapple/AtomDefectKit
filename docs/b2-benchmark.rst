@@ -135,7 +135,7 @@ File                                         Content
 ``gamma_surface/b2_gamma_surface.png``       contour map in mJ/m squared, APB marked
 ``gamma_lines/b2_gamma_lines.csv``           the three paths, J/m squared
 ``gamma_lines/b2_gamma_lines.png``           the three paths, mJ/m squared
-``peierls_barrier/<name>/screw_disloc/``     ``barrier_profile.csv``, ``neb.traj``,
+``peierls_barrier/<name>/``                  ``barrier_profile.csv``, ``neb.traj``,
                                              relaxation logs, barrier plot
 ===========================================  ==========================================
 

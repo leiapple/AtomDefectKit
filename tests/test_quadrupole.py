@@ -61,4 +61,4 @@ def test_edge_001_quadrupole_neb_gives_symmetric_barrier(tmp_path):
     assert result["endpoint_max_atomic_shift_A"] > 0.1
     assert 0.0 < result["E_P_peak_to_valley_eV_per_A"] < 0.05
     assert result["E_P_amplitude_eV_per_A"] == pytest.approx(0.5 * result["E_P_peak_to_valley_eV_per_A"])
-    assert (tmp_path / "peierls_barrier" / "edge_001_110" / "screw_disloc" / "barrier_profile.csv").is_file()
+    assert (tmp_path / "peierls_barrier" / "edge_001_110" / "barrier_profile.csv").is_file()
