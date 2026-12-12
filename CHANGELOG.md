@@ -11,6 +11,12 @@
 - `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
   dislocations, used for fixed-cell NEB Peierls barriers.
 - `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
+  monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the
+  `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in
+  `materials.LA_ROSA_2025_CORE_RADII_A` and `LA_ROSA_2025_CORE_ENERGIES_EV_PER_A`.
+- `utils.eam.load_eam` returns `PerAtomEAM`, which also gives per-atom energies,
+  so core energies work with EAM without LAMMPS.
 - `B2PeierlsBarrier` writes straight into its working directory (no
   `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
 - Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference

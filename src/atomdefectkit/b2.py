@@ -23,6 +23,8 @@ from atomdefectkit.materials import (
     B2_GAMMA_PATHS,
     B2_GAMMA_SURFACE_PLANE,
     B2_GAMMA_SURFACE_VECTORS,
+    LA_ROSA_2025_CORE_ENERGIES_EV_PER_A,
+    LA_ROSA_2025_CORE_RADII_A,
     Material,
     SlipSystem,
 )
@@ -563,6 +565,130 @@ class B2Workflow:
             "endpoint_max_atomic_shift_A": endpoint_shift,
             "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
         }
+
+    def calculate_core_energy(
+        self,
+        dislocation: str,
+        elastic_constants,
+        *,
+        lattice_constant: float | None = None,
+        paper_cell: bool = False,
+        cell: Mapping[str, float] | None = None,
+        radii: Sequence[float] | None = None,
+        core_radius: float | None = None,
+        partial_separation: float | None = None,
+        fmax: float = 0.01,
+        max_steps: int = 5000,
+        relax_line_length: bool = True,
+    ) -> dict:
+        """Core energy of one dislocation from a relaxed monopole (La Rosa et al. 2025, App. A.2).
+
+        One straight dislocation sits in a cylinder of mobile atoms inside a
+        shell held at the anisotropic Volterra field
+        (:class:`atomdefectkit.dislocation.DislocationMonopole`). After
+        relaxation, the excess energy per length inside radius ``R`` is
+        ``E_atm(R)`` and
+
+        ``E_core(r_core) = E_atm(R) - E(beta) ln(R / r_core)``,  for ``R >= r_core``,
+
+        with ``E(beta)`` the anisotropic pre-logarithmic factor (Eq. A.1). The
+        reported core energy is the mean of this curve over ``R >= r_core``.
+        The calculator must give per-atom energies (EAM from
+        :func:`atomdefectkit.utils.eam.load_eam`, LAMMPS, or a model that does).
+        Outputs go to ``dislocation/<dislocation>/``.
+
+        Args:
+            dislocation: Name in ``B2.dislocations``, e.g. ``"edge_001_110"``.
+            elastic_constants: 6x6 elastic constants in GPa.
+            lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
+            paper_cell: Use the paper's 28 nm cell (Table A.7, ~0.5 M atoms)
+                instead of the quick 40 Angstrom cell with the paper's line length.
+            cell: ``radius``, ``line_length`` and ``boundary_width`` (Angstrom)
+                of the monopole, overriding ``paper_cell``.
+            radii: Radii ``R`` in Angstrom; default every 2 Angstrom from 4 to
+                5 Angstrom inside the mobile radius.
+            core_radius: ``r_core`` in Angstrom. Defaults to the paper's value
+                for registered compounds, else to the radius where the curve
+                levels off (within 0.02 eV/Angstrom of its outer mean).
+            partial_separation: Start an a<111> dislocation as two partials this
+                far apart (Angstrom); ``None`` builds the compact core.
+            fmax: Force tolerance for the relaxation, eV/Angstrom.
+            max_steps: Maximum optimizer steps.
+            relax_line_length: Relax the cell length along the line, as in the paper.
+
+        Returns:
+            dict: ``core_energy_eV_per_A``, ``core_radius_A`` and its source,
+            ``pre_log_factor_eV_per_A``, the curves ``radius_A``,
+            ``E_atm_eV_per_A`` and ``E_core_curve_eV_per_A``, the plateau spread,
+            the cell size and, for registered compounds, the paper's values.
+        """
+        from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, DislocationMonopole, la_rosa_2025_cell
+
+        a0 = self.crystal.lattice_constant if lattice_constant is None else float(lattice_constant)
+        material = self.crystal.to_material()
+        monopole = DislocationMonopole(
+            material, a0, elastic_constants, self.calculator, dislocation, working_dir=self.working_dir
+        )
+        if cell is None:
+            try:
+                cell = la_rosa_2025_cell(material.id, dislocation, quick=not paper_cell)
+            except KeyError:
+                cell = {"line_length": 20.0, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
+        atoms = monopole.build(**cell, partial_separation=partial_separation)
+        relaxed = monopole.relax(fmax=fmax, max_steps=max_steps, relax_line_length=relax_line_length)
+        relaxed.write(monopole.path("relaxed.extxyz"))
+        try:
+            monopole.plot_differential_displacement_map()
+        except Exception as error:  # the plot is a by-product
+            warnings.warn(f"{dislocation}: no DD map ({error}).", stacklevel=2)
+
+        radius = float(cell["radius"])
+        if radii is None:
+            radii = np.arange(4.0, radius - 5.0 + 1e-9, 2.0)
+        profile = monopole.energy_profile(radii)
+        radii = np.asarray(profile["radius"], dtype=float)
+        e_atm = np.asarray(profile["excess_energy_per_length"], dtype=float)
+        pre_log = float(profile["pre_log_factor"])
+        # f(R) = E_atm(R) - E ln R is constant for R >= r_core; E_core(r) = f + E ln r.
+        level = e_atm - pre_log * np.log(radii)
+        outer = level[radii >= radii[0] + 2.0 * (radii[-1] - radii[0]) / 3.0].mean()
+        reference_radius = LA_ROSA_2025_CORE_RADII_A.get(material.id, {}).get(dislocation)
+        if core_radius is not None:
+            r_core, source = float(core_radius), "given"
+        elif reference_radius is not None:
+            r_core, source = float(reference_radius), "La Rosa et al. 2025"
+        else:
+            settled = np.abs(level - outer) < 0.02
+            index = len(radii) - int(np.argmin(settled[::-1])) if not settled.all() else 0
+            r_core, source = float(radii[min(index, len(radii) - 1)]), "plateau onset"
+        curve = e_atm - pre_log * np.log(radii / r_core)
+        plateau = curve[radii >= r_core]
+        if plateau.size == 0:
+            raise ValueError(f"core_radius {r_core} A is beyond the largest radius {radii[-1]} A.")
+        pd.DataFrame(
+            {"radius_A": radii, "E_atm_eV_per_A": e_atm, "E_core_eV_per_A": curve}
+        ).to_csv(monopole.path("core_energy.csv"), index=False)
+        result = {
+            "dislocation": dislocation,
+            "character": monopole.geometry.character,
+            "n_atoms": len(atoms),
+            "mobile_radius_A": radius,
+            "line_length_A": float(relaxed.cell[2, 2]),
+            "initial_partial_separation_A": partial_separation,
+            "pre_log_factor_eV_per_A": pre_log,
+            "core_radius_A": r_core,
+            "core_radius_source": source,
+            "core_energy_eV_per_A": float(plateau.mean()),
+            "core_energy_plateau_spread_eV_per_A": float(np.ptp(plateau)),
+            "radius_A": radii.tolist(),
+            "E_atm_eV_per_A": e_atm.tolist(),
+            "E_core_curve_eV_per_A": curve.tolist(),
+        }
+        reference = LA_ROSA_2025_CORE_ENERGIES_EV_PER_A.get(material.id, {}).get(dislocation)
+        if reference is not None:
+            result["paper_core_energy_eV_per_A"] = reference
+            result["paper_core_radius_A"] = reference_radius
+        return result
 
     @renamed_kwargs(model_label="label", replicas="n_images")
     def create_peierls_workflow(

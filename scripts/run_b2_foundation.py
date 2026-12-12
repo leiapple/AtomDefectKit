@@ -9,7 +9,10 @@ Steps, in order (choose with ``--steps``):
   along the normal only (paper Appendix A.1, Fig. A.9);
 * ``gamma_paths``: [001], [1-10] and [1-11] gamma paths (paper Fig. 2);
 * ``peierls``: Peierls barriers from NEB in a periodic quadrupole, reported as
-  E_P per unit length for tau_P = 2 pi E_P / b^2.
+  E_P per unit length for tau_P = 2 pi E_P / b^2;
+* ``core_energy``: core energies from relaxed monopoles,
+  E_core = E_atm(R) - E(beta) ln(R / r_core) (paper Appendix A.2, Table 2).
+  Needs per-atom energies: EAM (``--eam``) gives them; a model must too.
 
 Each compound writes ``<output>/<formula>/summary.json`` plus the CSV files
 and figures of each step.
@@ -21,6 +24,8 @@ Examples::
     uv run python scripts/run_b2_foundation.py --material NiAl \\
         --eam tests/data/NiAl_Mishin2009.eam.alloy --steps elastic,apb,peierls \\
         --dislocations edge_001_110
+    uv run python scripts/run_b2_foundation.py --material NiAl \\
+        --eam tests/data/NiAl_Mishin2009.eam.alloy --steps core_energy
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ from atomdefectkit.materials import resolve_material
 from atomdefectkit.quadrupole import B2_QUADRUPOLE_GEOMETRIES
 from atomdefectkit.results import to_jsonable
 
-STEPS = ("elastic", "apb", "gamma_surface", "gamma_paths", "peierls")
+STEPS = ("elastic", "apb", "gamma_surface", "gamma_paths", "peierls", "core_energy")
 
 
 def _parse_value(text):
@@ -68,12 +73,21 @@ def parse_args(argv=None):
     parser.add_argument("--path-points", type=int, default=20, help="Increments per gamma path.")
     parser.add_argument(
         "--dislocations", default=",".join(B2_QUADRUPOLE_GEOMETRIES),
-        help="Comma-separated quadrupole geometries for the Peierls step.",
+        help="Comma-separated dislocations for the Peierls and core-energy steps.",
     )
     parser.add_argument("--n-glide", type=int, default=8, help="Dipole separation in Peierls periods.")
     parser.add_argument("--line-repeats", type=int, default=1, help="Lattice periods along the line.")
     parser.add_argument("--n-images", type=int, default=9, help="NEB images, endpoints included.")
     parser.add_argument("--fmax", type=float, default=1e-3, help="Force tolerance in eV/A.")
+    parser.add_argument(
+        "--core-cell", default="quick", choices=("quick", "paper"),
+        help="Monopole cell for core energies: quick (40 A mobile radius) or paper (28 nm, ~0.5 M atoms).",
+    )
+    parser.add_argument("--core-fmax", type=float, default=1e-2, help="Force tolerance for the monopoles, eV/A.")
+    parser.add_argument(
+        "--core-split", action="append", default=[], metavar="NAME=SEP",
+        help="Start a dislocation's monopole as two partials SEP A apart, e.g. edge_-111_110=16.",
+    )
     args = parser.parse_args(argv)
     args.steps = [step.strip() for step in args.steps.split(",") if step.strip()]
     unknown = set(args.steps) - set(STEPS)
@@ -83,6 +97,13 @@ def parse_args(argv=None):
     unknown = set(args.dislocations) - set(B2_QUADRUPOLE_GEOMETRIES)
     if unknown:
         parser.error(f"unknown dislocations: {sorted(unknown)}")
+    splits = {}
+    for item in args.core_split:
+        key, _, value = item.partition("=")
+        if key not in B2_QUADRUPOLE_GEOMETRIES:
+            parser.error(f"unknown dislocation in --core-split: {key}")
+        splits[key] = float(value)
+    args.core_split = splits
     args.model_parameters = {}
     for item in args.model_param:
         key, _, value = item.partition("=")
@@ -154,6 +175,19 @@ def run_material(name: str, args) -> dict:
             )
             timings[f"peierls_{dislocation}"] = time.time() - start
 
+    if "core_energy" in args.steps:
+        summary["core_energy"] = {}
+        for dislocation in args.dislocations:
+            start = time.time()
+            try:
+                summary["core_energy"][dislocation] = workflow.calculate_core_energy(
+                    dislocation, cij, lattice_constant=a0, paper_cell=args.core_cell == "paper",
+                    partial_separation=args.core_split.get(dislocation), fmax=args.core_fmax,
+                )
+            except NotImplementedError as error:  # the calculator gives no per-atom energies
+                summary["core_energy"][dislocation] = {"error": str(error)}
+            timings[f"core_energy_{dislocation}"] = time.time() - start
+
     summary["timings_s"] = timings
     working_dir.mkdir(parents=True, exist_ok=True)
     with (working_dir / "summary.json").open("w", encoding="utf-8") as stream:
@@ -165,7 +199,12 @@ def main(argv=None):
     args = parse_args(argv)
     for name in args.material.split(","):
         summary = run_material(name.strip(), args)
-        print(json.dumps(to_jsonable({k: v for k, v in summary.items() if k != "peierls"}), indent=2))
+        brief = {k: v for k, v in summary.items() if k not in ("peierls", "core_energy")}
+        brief["core_energy_eV_per_A"] = {
+            key: result.get("core_energy_eV_per_A", result.get("error"))
+            for key, result in summary.get("core_energy", {}).items()
+        }
+        print(json.dumps(to_jsonable(brief), indent=2))
 
 
 if __name__ == "__main__":
