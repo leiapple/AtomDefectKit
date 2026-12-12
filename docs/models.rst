@@ -93,6 +93,10 @@ Backend-specific notes
    Foundation models are selected with ``model_name``; see :doc:`b2-grace`
    for downloading and caching them.
 
+``nep``
+   NEP89 (``model_name="nep89"``, the default) or any NEP file in the legacy
+   GPUMD layout via ``model_path``. Runs on the CPU through calorine.
+
 Every backend runs through the same ``atomdefectkit`` command
 (:doc:`examples`).
 

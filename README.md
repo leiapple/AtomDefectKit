@@ -42,7 +42,7 @@ uv pip install "atomdefectkit[mace] @ git+https://github.com/leiapple/AtomDefect
 ```
 
 The extras are `7net`, `chgnet`, `fairchem`, `grace`, `mace`,
-`mattersim`, `nequip`, `nequix`, `pace` and `upet`. See
+`mattersim`, `nep` (NEP89), `nequip`, `nequix`, `pace` and `upet`. See
 [Installation](https://atomdefectkit.readthedocs.io/en/latest/installation.html)
 for repository checkouts, HPC and backend notes.
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `nep` model backend (extra `nep`): NEP potentials from GPUMD through
+  calorine's `CPUNEP`, with the NEP89 foundation model downloaded and cached on
+  first use (`model_name="nep89"`), or a local file via `model_path`. Benchmark
+  CLI preset `--model nep` (label NEP89, CPU).
+
 Cleanup from the redundancy, naming and documentation review (Part A). Old
 argument names still work for now and raise a `DeprecationWarning`; removed
 aliases and helpers are listed below with their replacements.
