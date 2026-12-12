@@ -11,6 +11,8 @@
 - `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
   dislocations, used for fixed-cell NEB Peierls barriers.
 - `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference
+  values); `docs/b2-grace.rst` removed; README shortened.
 
 Cleanup from the redundancy, naming and documentation review (Part A). Old
 argument names still work for now and raise a `DeprecationWarning`; removed

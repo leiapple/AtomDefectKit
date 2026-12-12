@@ -51,9 +51,14 @@ Other scripts
    Overlays one or more finished runs on the packaged DFT data
    (:doc:`workflows`).
 
+``scripts/run_b2_foundation.py``
+   The B2 benchmark: elastic constants, APB energy, (110) gamma surface and
+   paths, and quadrupole Peierls barriers, with any model backend or an EAM
+   file (:doc:`b2-benchmark`).
+
 ``scripts/run_b2_grace.py``
-   B2 bulk properties, gamma lines and an optional Peierls barrier with a
-   GRACE model (:doc:`b2-grace`).
+   Older B2 driver: bulk properties, {011}<100> and {1-10}<111> slab gamma
+   lines and a Peierls barrier from supplied endpoints.
 
 ``scripts/run_b2_dislocations.py``
    La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential

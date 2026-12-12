@@ -1,8 +1,9 @@
 Ordered B2 workflow
 ===================
 
-The :doc:`b2-grace` guide walks through installation, GRACE models, bulk
-and gamma-line runs, Peierls barriers and an HPC job for B2 compounds.
+To run the B2 benchmark (elastic constants, APB energy, gamma surface and
+paths, Peierls barriers) from a fresh installation, follow
+:doc:`b2-benchmark`. This page describes the building blocks.
 
 The B2 layer keeps crystal chemistry and slip geometry explicit while reusing
 AtomDefectKit's model loaders, bulk-property methods, stacking-fault workflow,

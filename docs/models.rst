@@ -90,8 +90,8 @@ Backend-specific notes
    and elastic-property calculations.
 
 ``grace``
-   Foundation models are selected with ``model_name``; see :doc:`b2-grace`
-   for downloading and caching them.
+   Foundation models are selected with ``model_name``; see :doc:`b2-benchmark`
+   for downloading them.
 
 Every backend runs through the same ``atomdefectkit`` command
 (:doc:`examples`).

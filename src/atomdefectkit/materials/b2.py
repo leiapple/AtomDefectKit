@@ -38,7 +38,7 @@ def build_b2(species, lattice_constant) -> Atoms:
     return atoms
 
 
-#: Gamma-line paths computed by ``scripts/run_b2_grace.py``.
+#: Slab gamma-line paths computed by ``scripts/run_b2_grace.py`` (older driver).
 B2_STACKING_FAULTS = {
     "{011}<100>": SlipSystem(plane=(0, 1, 1), direction=(1, 0, 0), translation_fraction=1.0, name="{011}<100>"),
     "{1-10}<111>": SlipSystem(plane=(1, -1, 0), direction=(1, 1, 1), translation_fraction=1.0, name="{1-10}<111>"),
