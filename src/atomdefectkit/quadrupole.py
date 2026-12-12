@@ -134,11 +134,11 @@ def _choose_second_vector(rotation, target_x, target_y, max_index=12):
     return best[1].astype(int)
 
 
-def _stroh(geometry: QuadrupoleGeometry, lattice_constant: float, cij):
+def _stroh(geometry: QuadrupoleGeometry, lattice_constant: float, cij, fraction: float = 1.0):
     import atomman
 
     constants = atomman.ElasticConstants(Cij=np.asarray(cij, dtype=float))
-    burgers = np.asarray(geometry.burgers, dtype=float) * lattice_constant
+    burgers = fraction * np.asarray(geometry.burgers, dtype=float) * lattice_constant
     return atomman.defect.Stroh(constants, burgers=burgers, axes=np.asarray(geometry.axes))
 
 
@@ -159,6 +159,7 @@ class Quadrupole:
     glide_distance: float
     stroh: object
     n_images: int
+    partial_separation: float = 0.0
 
     @property
     def line_length(self) -> float:
@@ -178,7 +179,15 @@ class Quadrupole:
             minus = plus - dipole
             plus[:, 2] = 0.0
             minus[:, 2] = 0.0
-            displacement += self.stroh.displacement(plus) - self.stroh.displacement(minus)
+            if self.partial_separation > 0.0:
+                # Two b/2 partials per dislocation, the APB ribbon between them.
+                offset = np.array([self.partial_separation, 0.0, 0.0])
+                displacement += (
+                    self.stroh.displacement(plus) - self.stroh.displacement(minus)
+                    + self.stroh.displacement(plus - offset) - self.stroh.displacement(minus - offset)
+                )
+            else:
+                displacement += self.stroh.displacement(plus) - self.stroh.displacement(minus)
         return displacement
 
     def _cell_shift(self, core):
@@ -236,6 +245,7 @@ def build_quadrupole_cell(
     line_repeats: int = 1,
     height_ratio: float = 0.5,
     n_images: int = 8,
+    partial_separation: float = 0.0,
 ) -> Quadrupole:
     """Build the oriented periodic cell of a dislocation quadrupole.
 
@@ -248,6 +258,9 @@ def build_quadrupole_cell(
         line_repeats: Lattice periods along the line.
         height_ratio: Target ``h / d`` for the out-of-plane image offset.
         n_images: Periodic images summed in each in-plane direction.
+        partial_separation: If positive, split each dislocation into two b/2
+            partials this far apart (Angstrom, rounded to whole Peierls
+            periods), bounding an APB ribbon; for the a<111> dislocations.
 
     Returns:
         Quadrupole: Use :meth:`Quadrupole.configuration` to get atoms.
@@ -299,8 +312,9 @@ def build_quadrupole_cell(
         core=core,
         separation=float(separation),
         glide_distance=float(glide),
-        stroh=_stroh(geometry, a0, cij),
+        stroh=_stroh(geometry, a0, cij, 0.5 if partial_separation > 0.0 else 1.0),
         n_images=n_images,
+        partial_separation=float(np.round(partial_separation / glide) * glide) if partial_separation > 0 else 0.0,
     )
 
 

@@ -455,6 +455,7 @@ class B2Workflow:
         lattice_constant: float | None = None,
         n_glide: int = 8,
         line_repeats: int = 1,
+        partial_separation: float = 0.0,
         n_images: int = 9,
         fmax: float = 1e-3,
         neb_fmax: float = 5e-3,
@@ -474,6 +475,8 @@ class B2Workflow:
             lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
             n_glide: Minimum dipole separation in Peierls periods.
             line_repeats: Lattice periods along the line.
+            partial_separation: Start each a<111> dislocation as two b/2
+                partials this far apart (Angstrom); 0 builds a compact core.
             n_images: NEB images, endpoints included.
             fmax: Force tolerance for the endpoints, eV/Angstrom.
             neb_fmax: Force tolerance for the NEB, eV/Angstrom.
@@ -483,8 +486,9 @@ class B2Workflow:
         Returns:
             dict: ``E_P`` per unit length both as the peak-to-valley barrier and
             as the sinusoidal amplitude (half of it), the Burgers vector
-            ``b``, the period ``lambda``, and ``tau_P = 2 pi E_amp / (b lambda)``,
-            which is Lorenzo's ``2 pi E_P / b^2`` when ``lambda = b``.
+            ``b``, the period ``lambda``, ``tau_P = 2 pi E_amp / (b lambda)``
+            (``2 pi E_P / b^2`` when ``lambda = b``), and ``tau_P_max_slope_GPa``,
+            the steepest slope of the NEB profile divided by ``b L``.
         """
         if dislocation not in B2_QUADRUPOLE_GEOMETRIES:
             raise ValueError(f"Unknown dislocation '{dislocation}'; choose from {sorted(B2_QUADRUPOLE_GEOMETRIES)}.")
@@ -493,7 +497,8 @@ class B2Workflow:
         bulk = self.build_bulk()
         bulk.set_cell(np.eye(3) * a0, scale_atoms=True)
         quadrupole = build_quadrupole_cell(
-            bulk, geometry, elastic_constants, n_glide=n_glide, line_repeats=line_repeats
+            bulk, geometry, elastic_constants, n_glide=n_glide, line_repeats=line_repeats,
+            partial_separation=partial_separation,
         )
         initial = quadrupole.configuration(0.0)
         final = quadrupole.configuration(quadrupole.glide_distance)
@@ -528,6 +533,10 @@ class B2Workflow:
         period = quadrupole.glide_distance
         barrier = float(profile["relative_energy_per_dislocation_eV"].max())
         peak_to_valley = barrier / line_length
+        # Peierls stress from the steepest slope of the NEB profile: tau = max(dE/dx) / (b L).
+        positions = profile["reaction_coordinate"].to_numpy() * period
+        slope = np.gradient(profile["relative_energy_per_dislocation_eV"].to_numpy(), positions)
+        tau_max_slope = float(np.abs(slope).max() / (burgers * line_length) * EV_PER_A3_TO_GPA)
         return {
             "dislocation": dislocation,
             "character": geometry.character,
@@ -536,6 +545,7 @@ class B2Workflow:
             "line_length_A": line_length,
             "n_atoms": len(initial),
             "dipole_separation_A": quadrupole.separation,
+            "initial_partial_separation_A": quadrupole.partial_separation,
             "barrier_eV_per_dislocation": barrier,
             "E_P_peak_to_valley_eV_per_A": peak_to_valley,
             "E_P_amplitude_eV_per_A": 0.5 * peak_to_valley,
@@ -543,6 +553,7 @@ class B2Workflow:
                 barrier, line_length_angstrom=line_length, burgers_angstrom=burgers,
                 migration_period_angstrom=period, energy_definition="peak_to_valley",
             ),
+            "tau_P_max_slope_GPa": tau_max_slope,
             "endpoint_energy_difference_eV": endpoint_difference,
             "endpoint_max_atomic_shift_A": endpoint_shift,
             "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
