@@ -145,7 +145,7 @@ can be scanned.
    mono.plot_differential_displacement_map()
    profile = mono.energy_profile([10, 20, 40, 80])  # E_atm(R), Eq. A.1
 
-``scripts/run_b2_dislocations.py`` runs all four with an EAM potential (LAMMPS
+``scripts/run_b2_eam_test.py`` runs all four with an EAM potential (LAMMPS
 through ASE ``LAMMPSlib`` if installed) and writes DD maps and E_atm(R). With
 EAM09 (``tests/data/NiAl_Mishin2009.eam.alloy``) and the prototyping cell,
 E_core = E_atm(30 A) - E(beta) ln(30 A / r_core) gives 0.81, 1.32, 2.67 and

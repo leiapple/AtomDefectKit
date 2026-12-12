@@ -10,7 +10,9 @@
   `calculate_apb_energy` and `calculate_peierls_barrier`; `b2.cubic_elastic_summary`.
 - `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
   dislocations, used for fixed-cell NEB Peierls barriers.
-- `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`;
+  it replaces `scripts/run_b2_grace.py` (removed). `run_b2_dislocations.py` is
+  renamed `run_b2_eam_test.py`.
 - `B2PeierlsBarrier` writes straight into its working directory (no
   `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
 - Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference

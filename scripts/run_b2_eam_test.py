@@ -2,7 +2,7 @@
 
 Example (NiAl, EAM09, prototyping cell)::
 
-    python scripts/run_b2_dislocations.py --material NiAl \
+    python scripts/run_b2_eam_test.py --material NiAl \
         --eam tests/data/NiAl_Mishin2009.eam.alloy --out NiAl_dislocations
 
 Uses LAMMPS through ASE's ``LAMMPSlib`` when the ``lammps`` Python module is
