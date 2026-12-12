@@ -276,7 +276,7 @@ class Quadrupole:
         d = self.dipole
         area = abs(jump[0] * d[1] - jump[1] * d[0])
         volume_per_atom = self.bulk.get_volume() / len(self.bulk)
-        return int(round(area * self.line_length / volume_per_atom))
+        return round(area * self.line_length / volume_per_atom)
 
     def configuration(self, glide_offset: float = 0.0, prune: bool = True) -> Atoms:
         """Return the quadrupole with both cores moved by ``glide_offset`` Angstrom along x.
