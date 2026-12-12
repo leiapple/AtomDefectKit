@@ -53,16 +53,12 @@ Other scripts
 
 ``scripts/run_b2_foundation.py``
    The B2 benchmark: elastic constants, APB energy, (110) gamma surface and
-   paths, and quadrupole Peierls barriers, with any model backend or an EAM
-   file (:doc:`b2-benchmark`).
+   paths, quadrupole Peierls barriers and monopole core energies, with any
+   model backend or an EAM file (:doc:`b2-benchmark`).
 
-``scripts/run_b2_grace.py``
-   Older B2 driver: bulk properties, {011}<100> and {1-10}<111> slab gamma
-   lines and a Peierls barrier from supplied endpoints.
-
-``scripts/run_b2_dislocations.py``
-   La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential
-   (:doc:`b2`).
+``scripts/run_b2_eam_test.py``
+   La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential:
+   DD maps and E_atm(R) for checking against the paper (:doc:`b2`).
 
 Notebooks
 ---------
