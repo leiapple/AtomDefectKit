@@ -6,7 +6,6 @@
 
 - NEP backend (from main, PR #11): `load_model("nep")` with the NEP89 foundation
   model through calorine `CPUNEP`; it gives per-atom energies, so core energies work.
-
 - `gamma_surface.GammaSurfaceWorkflow` and `results.GammaSurface`: 2D gamma
   surfaces with the tilt-cell method; `plotting.plot_gamma_surface`.
 - `B2Workflow.calculate_gamma_surface`, `calculate_gamma_paths`,

@@ -8,8 +8,9 @@ Steps, in order (choose with ``--steps``):
 * ``gamma_surface``: (110) gamma surface, tilt cell with 40 layers, relaxation
   along the normal only (paper Appendix A.1, Fig. A.9);
 * ``gamma_paths``: [001], [1-10] and [1-11] gamma paths (paper Fig. 2);
-* ``peierls``: Peierls barriers from NEB in a periodic quadrupole, reported as
-  E_P per unit length for tau_P = 2 pi E_P / b^2;
+* ``peierls`` (experimental, not run by default): Peierls barriers from NEB in
+  a periodic quadrupole, reported as E_P per unit length for
+  tau_P = 2 pi E_P / b^2;
 * ``core_energy``: core energies from relaxed monopoles,
   E_core = E_atm(R) - E(beta) ln(R / r_core) (paper Appendix A.2, Table 2).
   Needs per-atom energies: EAM (``--eam``) gives them; a model must too.
@@ -21,6 +22,8 @@ Examples::
 
     uv run --extra grace python scripts/run_b2_foundation.py --material NiAl,CoTi,FeAl \\
         --model grace --model-param model_name=GRACE-2L-OMAT --device cuda
+    uv run --extra nep python scripts/run_b2_foundation.py --material NiAl,CoTi,FeAl \\
+        --model nep --device cpu
     uv run python scripts/run_b2_foundation.py --material NiAl \\
         --eam tests/data/NiAl_Mishin2009.eam.alloy --steps elastic,apb,peierls \\
         --dislocations edge_001_110
@@ -43,6 +46,9 @@ from atomdefectkit.quadrupole import B2_QUADRUPOLE_GEOMETRIES
 from atomdefectkit.results import to_jsonable
 
 STEPS = ("elastic", "apb", "gamma_surface", "gamma_paths", "peierls", "core_energy")
+#: Steps run by default. The Peierls NEB is experimental (start sites and
+#: convergence still being fixed); request it with ``--steps ...,peierls``.
+DEFAULT_STEPS = tuple(step for step in STEPS if step != "peierls")
 
 
 def _parse_value(text):
@@ -67,7 +73,10 @@ def parse_args(argv=None):
     parser.add_argument("--eam-stride", type=int, default=10, help="Keep every n-th EAM table point (speed).")
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
     parser.add_argument("--output-dir", default="B2_foundation")
-    parser.add_argument("--steps", default=",".join(STEPS), help=f"Comma-separated subset of {', '.join(STEPS)}.")
+    parser.add_argument(
+        "--steps", default=",".join(DEFAULT_STEPS),
+        help=f"Comma-separated subset of {', '.join(STEPS)}. Default: all but peierls (experimental).",
+    )
     parser.add_argument("--grid", type=int, default=16, help="Gamma-surface divisions per period.")
     parser.add_argument("--n-layers", type=int, default=40, help="Planes in the tilt cell.")
     parser.add_argument("--path-points", type=int, default=20, help="Increments per gamma path.")

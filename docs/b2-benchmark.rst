@@ -104,9 +104,10 @@ Main options:
 ========================  =========  =============================================
 Option                    Default    Meaning
 ========================  =========  =============================================
-``--steps``               all        subset of ``elastic,apb,gamma_surface,``
-                                     ``gamma_paths,peierls,core_energy``
-                                     (elastic always runs)
+``--steps``               all but   subset of ``elastic,apb,gamma_surface,``
+                          peierls    ``gamma_paths,peierls,core_energy``
+                                     (elastic always runs; ``peierls`` is
+                                     experimental and must be requested)
 ``--grid``                16         gamma-surface divisions per period
 ``--n-layers``            40         (110) planes in the tilt cell
 ``--path-points``         20         increments per gamma path
@@ -127,12 +128,13 @@ Option                    Default    Meaning
 
 Unregistered B2 compounds need ``--initial-a0``, e.g.
 ``--material CuZn --initial-a0 2.95``. Other backends:
-``--model mace --model-param model_task=omat_pbe``.
+``--model mace --model-param model_task=omat_pbe``; NEP89 on CPU:
+``uv sync --extra nep`` and ``--model nep --device cpu``.
 
 For a SLURM job, put the same command in a batch script with
-``--device cuda`` and one GPU; run the steps separately
-(``--steps elastic,apb,gamma_surface,gamma_paths`` and ``--steps peierls``)
-to size the resources, since the Peierls step dominates the run time.
+``--device cuda`` and one GPU. The Peierls step is experimental in this
+version: its NEB start sites and cell-size convergence are still being
+fixed, so it is not part of the default run.
 
 The core-energy step needs per-atom energies. EAM (``--eam``) and GRACE give
 them (GRACE's ``atomic_energy`` output, which sums to the total energy); for
