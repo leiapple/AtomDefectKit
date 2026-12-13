@@ -269,7 +269,7 @@ class PeierlsBarrier(CalculatorWorkflow):
         plotting.plot_peierls_barrier(
             result,
             self.path(figure_name),
-            title=f"Peierls barrier{where} ({self.label} + {self.optimizer})",
+            title=f"Peierls barrier{where}",
         )
         return result
 

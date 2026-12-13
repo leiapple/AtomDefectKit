@@ -599,7 +599,7 @@ class B2Workflow:
             profile[f"core_{sign}_shift_A"] = [track[index]["x_A"] - start[index] for track in tracks]
             profile[f"core_{sign}_width_A"] = [track[index]["width_A"] for track in tracks]
         profile.to_csv(workflow.path("barrier_profile.csv"), index=False)
-        workflow.plot_barrier(compound=self.crystal.formula)
+        workflow.plot_barrier(compound=f"{self.crystal.formula}, {dislocation}")
 
         line_length = quadrupole.line_length
         burgers = float(np.linalg.norm(geometry.burgers) * a0)
