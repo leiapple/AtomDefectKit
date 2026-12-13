@@ -25,7 +25,10 @@ Examples::
     uv run --extra nep python scripts/run_b2_foundation.py --material NiAl,CoTi,FeAl \\
         --model nep --device cpu
     uv run python scripts/run_b2_foundation.py --material NiAl \\
-        --eam tests/data/NiAl_Mishin2009.eam.alloy --steps elastic,apb,peierls \\
+        --eam tests/data/NiAl_Mishin2009.eam.alloy
+    # experimental, opt-in:
+    uv run python scripts/run_b2_foundation.py --material NiAl \\
+        --eam tests/data/NiAl_Mishin2009.eam.alloy --steps elastic,peierls \\
         --dislocations edge_001_110
     uv run python scripts/run_b2_foundation.py --material NiAl \\
         --eam tests/data/NiAl_Mishin2009.eam.alloy --steps core_energy
