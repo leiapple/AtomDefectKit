@@ -195,6 +195,10 @@ class Quadrupole:
             self._jump = values[0] - values[1]
         return self._jump
 
+    def _total_jump(self) -> np.ndarray:
+        """Jump of a whole dislocation (two partials when split)."""
+        return self._cut_jump() * (2.0 if self.partial_separation > 0.0 else 1.0)
+
     def _turn_cut(self, relative: np.ndarray) -> np.ndarray:
         """Correction that moves a Stroh cut from ``-x`` to the direction of ``d``."""
         phi = float(np.arctan2(self.dipole[1], self.dipole[0]))
@@ -222,12 +226,16 @@ class Quadrupole:
             plus[:, 2] = 0.0
             minus[:, 2] = 0.0
             if self.partial_separation > 0.0:
-                # Two b/2 partials per dislocation, the APB ribbon between them.
+                # Two b/2 partials per dislocation, at c and c + p along x, the APB
+                # ribbon between them on the glide plane. Their -x cuts run along
+                # the ribbon and on from c; that full-b part is turned along d.
                 offset = np.array([self.partial_separation, 0.0, 0.0])
                 displacement += (
                     self.stroh.displacement(plus) - self.stroh.displacement(minus)
                     + self.stroh.displacement(plus - offset) - self.stroh.displacement(minus - offset)
                 )
+                if turned:
+                    displacement += 2.0 * (self._turn_cut(plus) - self._turn_cut(minus))
             else:
                 displacement += self.stroh.displacement(plus) - self.stroh.displacement(minus)
                 if turned:
@@ -265,14 +273,14 @@ class Quadrupole:
         area = u1[0] * u2[1] - u1[1] * u2[0]
         d = self.dipole[:2]
         fractions = np.array([(d[0] * u[1] - d[1] * u[0]) / area for u in (u1, u2)])
-        exact = fractions[:, None] * self._cut_jump()[None, :]
+        exact = fractions[:, None] * self._total_jump()[None, :]
         if numeric is not None and np.sum(numeric * exact) < 0:
             exact = -exact
         return exact
 
     def extra_atoms(self) -> int:
         """Atoms in the material the inclined cut adds: ``|J x d| L / Omega``."""
-        jump = self._cut_jump()
+        jump = self._total_jump()
         d = self.dipole
         area = abs(jump[0] * d[1] - jump[1] * d[0])
         volume_per_atom = self.bulk.get_volume() / len(self.bulk)
@@ -280,7 +288,7 @@ class Quadrupole:
 
     def _band_mask(self, reference: np.ndarray, core: np.ndarray, side: float) -> np.ndarray:
         """Atoms whose bulk positions lie in the band ``c + s d + t side J``, 0 <= s, t < 1."""
-        jump = self._cut_jump()[:2]
+        jump = self._total_jump()[:2]
         basis = np.column_stack([self.dipole[:2], side * jump])
         if abs(np.linalg.det(basis)) < 1e-9:
             return np.zeros(len(reference), dtype=bool)
@@ -301,13 +309,14 @@ class Quadrupole:
         """
         from ase.neighborlist import neighbor_list
 
-        jump = self._cut_jump()
+        jump = self._total_jump()
         if abs(jump[0] * self.dipole[1] - jump[1] * self.dipole[0]) < 1e-9:
             return []
         cutoff = 0.6 * _nearest_neighbour_distance(self.bulk)
         reference = atoms.arrays["reference_positions"]
         best = None
-        for side, shift in ((1.0, 0.0), (-1.0, 0.0), (1.0, -0.5)):
+        # Atoms can sit exactly on a band edge; try a few band offsets too.
+        for side, shift in [(sd, sh) for sd in (1.0, -1.0) for sh in (0.0, 0.1, 0.25, -0.1, -0.25, -0.5)]:
             mask = self._band_mask(reference, core - shift * np.append(jump[:2], 0.0), side)
             trial = atoms[~mask]
             close = len(neighbor_list("i", trial, cutoff))
@@ -610,8 +619,8 @@ def build_quadrupole_cell(
         n_images: Periodic images summed in each in-plane direction.
         partial_separation: If positive, split each dislocation into two b/2
             partials this far apart (Angstrom, rounded to whole Peierls
-            periods), bounding an APB ribbon; for the a<111> dislocations.
-            Only with ``layout="same_plane"``.
+            periods), bounding an APB ribbon on the glide plane; for the
+            a<111> dislocations.
         layout: ``"quadrupolar"`` (cores on different glide planes, image
             forces cancel by symmetry) or ``"same_plane"``.
 
@@ -620,8 +629,6 @@ def build_quadrupole_cell(
     """
     if layout not in ("quadrupolar", "same_plane"):
         raise ValueError("layout must be 'quadrupolar' or 'same_plane'.")
-    if layout == "quadrupolar" and partial_separation > 0.0:
-        raise ValueError("Split (partial) cores need layout='same_plane'.")
     if height_ratio is None:
         height_ratio = 1.0 if layout == "quadrupolar" else 0.25
     a0 = float(bulk.cell[0, 0])

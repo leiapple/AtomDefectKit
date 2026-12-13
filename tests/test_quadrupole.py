@@ -100,3 +100,15 @@ def test_translated_endpoint_moves_cores_by_one_period():
     start = [core["x_A"] for core in locate_cores(initial, quadrupole)]
     end = [core["x_A"] for core in locate_cores(final, quadrupole)]
     assert np.allclose(np.subtract(end, start), quadrupole.glide_distance, atol=1.5)
+
+
+def test_split_screw_quadrupole_has_exact_plastic_shift():
+    quadrupole = build_quadrupole_cell(
+        build_b2(("Ni", "Al"), A0), B2_QUADRUPOLE_GEOMETRIES["screw_-111_110"], CIJ, n_glide=6,
+        partial_separation=7.0,
+    )
+    assert quadrupole.partial_separation > 0.0
+    burgers = np.sqrt(3.0) * A0
+    assert np.allclose(np.abs(quadrupole.plastic_shift()[:, 2]), 0.5 * burgers)
+    atoms = quadrupole.configuration(0.0)
+    assert atoms.info["removed_atoms"] == []

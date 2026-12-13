@@ -93,6 +93,10 @@ def parse_args(argv=None):
         "--core-split", action="append", default=[], metavar="NAME=SEP",
         help="Start a dislocation's monopole as two partials SEP A apart, e.g. edge_-111_110=16.",
     )
+    parser.add_argument(
+        "--peierls-split", action="append", default=[], metavar="NAME=SEP",
+        help="Start a dislocation's Peierls quadrupole as two b/2 partials SEP A apart, e.g. screw_-111_110=7.",
+    )
     args = parser.parse_args(argv)
     args.steps = [step.strip() for step in args.steps.split(",") if step.strip()]
     unknown = set(args.steps) - set(STEPS)
@@ -102,13 +106,14 @@ def parse_args(argv=None):
     unknown = set(args.dislocations) - set(B2_QUADRUPOLE_GEOMETRIES)
     if unknown:
         parser.error(f"unknown dislocations: {sorted(unknown)}")
-    splits = {}
-    for item in args.core_split:
-        key, _, value = item.partition("=")
-        if key not in B2_QUADRUPOLE_GEOMETRIES:
-            parser.error(f"unknown dislocation in --core-split: {key}")
-        splits[key] = float(value)
-    args.core_split = splits
+    for option in ("core_split", "peierls_split"):
+        splits = {}
+        for item in getattr(args, option):
+            key, _, value = item.partition("=")
+            if key not in B2_QUADRUPOLE_GEOMETRIES:
+                parser.error(f"unknown dislocation in --{option.replace('_', '-')}: {key}")
+            splits[key] = float(value)
+        setattr(args, option, splits)
     args.model_parameters = {}
     for item in args.model_param:
         key, _, value = item.partition("=")
@@ -177,6 +182,7 @@ def run_material(name: str, args) -> dict:
             summary["peierls"][dislocation] = workflow.calculate_peierls_barrier(
                 dislocation, cij, lattice_constant=a0, n_glide=args.n_glide,
                 layout=args.peierls_layout, height_ratio=args.height_ratio,
+                partial_separation=args.peierls_split.get(dislocation, 0.0),
                 line_repeats=args.line_repeats, n_images=args.n_images, fmax=args.fmax,
             )
             timings[f"peierls_{dislocation}"] = time.time() - start
