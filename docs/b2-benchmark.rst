@@ -79,7 +79,12 @@ installation works before any GPU time is spent:
 
 Expected values in ``B2_check_eam/NiAl/summary.json``: a0 = 2.832 Angstrom,
 C11, C12, C44 = 198, 144, 122 GPa, APB energy = 694 mJ/m squared (paper:
-2.832 Angstrom, 191/143/121 GPa, 690 mJ/m squared).
+2.832 Angstrom, 191/143/121 GPa, 690 mJ/m squared), and core energies
+0.79, 1.31, 2.66 and 0.92 eV/Angstrom for the a[001] edge, a[001] screw,
+a<111> edge and a<111> screw (paper Table 2: 0.80, 1.30, 2.65, 0.90).
+``scripts/run_b2_eam_test.py --material NiAl --eam
+tests/data/NiAl_Mishin2009.eam.alloy`` checks the four monopoles alone and
+prints the same comparison.
 
 3. Run the benchmark
 --------------------

@@ -19,12 +19,17 @@ import csv
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
 from atomdefectkit.bulk import elastic_constants, relax_lattice_constant
 from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
-from atomdefectkit.materials import get_material
+from atomdefectkit.materials import (
+    LA_ROSA_2025_CORE_ENERGIES_EV_PER_A,
+    LA_ROSA_2025_CORE_RADII_A,
+    get_material,
+)
 from atomdefectkit.utils.eam import load_eam
 
 RADII = (5.0, 8.0, 10.0, 15.0, 20.0, 25.0, 30.0)
@@ -70,6 +75,14 @@ def main():
         profile = workflow.energy_profile(RADII)
         for radius, energy in zip(profile["radius"], profile["excess_energy_per_length"], strict=False):
             row[f"E_atm_R{radius:g}_eV_per_A"] = float(energy)
+        # E_core(r_core) = E_atm(R) - E(beta) ln(R / r_core), averaged over R >= r_core (paper Eq. A.1).
+        r_core = LA_ROSA_2025_CORE_RADII_A.get(material.id, {}).get(name)
+        if r_core is not None:
+            radii = np.asarray(profile["radius"])
+            curve = profile["excess_energy_per_length"] - profile["pre_log_factor"] * np.log(radii / r_core)
+            row["r_core_A"] = r_core
+            row["E_core_eV_per_A"] = float(curve[radii >= r_core].mean())
+            row["paper_E_core_eV_per_A"] = LA_ROSA_2025_CORE_ENERGIES_EV_PER_A[material.id][name]
         rows.append(row)
         print(row)
 
@@ -79,7 +92,11 @@ def main():
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
-    print("Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core).")
+    print("Core energy: E_core(r_core) = E_atm(R) - pre_log * ln(R / r_core), mean over R >= r_core.")
+    for row in rows:
+        if "E_core_eV_per_A" in row:
+            print(f"{row['run']:28s} E_core = {row['E_core_eV_per_A']:.2f} eV/A "
+                  f"(paper {row['paper_E_core_eV_per_A']:.2f}, r_core {row['r_core_A']:g} A)")
     print(f"Summary: {args.output_dir / 'summary.csv'}")
 
 
