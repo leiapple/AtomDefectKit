@@ -118,7 +118,9 @@ Option                    Default    Meaning
 ``--n-images``            9          NEB images, endpoints included
 ``--fmax``                1e-3       force tolerance, eV/Angstrom
 ``--core-cell``           quick      monopole cell: ``quick`` (40 Angstrom
-                                     mobile radius, ~20 k atoms) or ``paper``
+                                     mobile radius, ~20 k atoms; r_core + 12
+                                     Angstrom if larger, e.g. 48 Angstrom for
+                                     CoTi a<111> edge) or ``paper``
                                      (28 nm, ~0.5 M atoms)
 ``--core-fmax``           1e-2       force tolerance for the monopoles
 ``--core-split N=S``                 start dislocation N as two partials S

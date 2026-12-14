@@ -212,3 +212,24 @@ def test_b2_crystal_uses_the_b2_prototype():
     assert built.get_chemical_symbols() == crystal.build().get_chemical_symbols()
     assert np.array_equal(built.arrays["b2_sublattice"], [0, 1])
     assert set(B2.stacking_faults) == {"{011}<100>", "{1-10}<111>"}
+
+
+def test_core_energy_cell_reaches_past_the_paper_core_radius():
+    """Quick monopole cells leave radii beyond r_core, also for CoTi a<111> (r_core 36 and 31 A)."""
+    from atomdefectkit.dislocation import QUICK_RADIUS
+
+    margin = B2Workflow.CORE_ENERGY_MARGIN_A
+    for material, dislocation, r_core in (
+        ("CoTi", "edge_-111_110", 36.0),
+        ("CoTi", "screw_-111_110", 31.0),
+    ):
+        cell = B2Workflow.core_energy_cell(material, dislocation)
+        assert cell["radius"] == pytest.approx(r_core + margin)
+        assert cell["radius"] - 5.0 >= r_core + 6.0
+    assert B2Workflow.core_energy_cell("CoTi", "edge_-111_110")["radius"] >= 48.0
+    # Small cores keep the 40 A quick cell; an explicit core_radius also sets the size.
+    assert B2Workflow.core_energy_cell("NiAl", "edge_001_110")["radius"] == QUICK_RADIUS
+    assert B2Workflow.core_energy_cell("NiAl", "edge_001_110", core_radius=40.0)["radius"] == 52.0
+    # The paper cell (28 nm) is not changed.
+    paper = B2Workflow.core_energy_cell("CoTi", "edge_-111_110", paper_cell=True)
+    assert paper["radius"] == pytest.approx(280.0)

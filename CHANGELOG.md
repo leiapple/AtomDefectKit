@@ -17,6 +17,9 @@
   (`translated_endpoint`), after a scan over core start offsets, and
   `locate_cores` tracks both cores along the path.
 - `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- The quick core-energy cell grows to `r_core + 12 A` when the paper's core radius
+  needs it (CoTi a<111>: r_core 36 and 31 A), so the plateau is sampled;
+  `B2Workflow.core_energy_cell` returns the cell.
 - Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
   monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the
   `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in

@@ -654,6 +654,38 @@ class B2Workflow:
             "profile_eV_per_dislocation": profile["relative_energy_per_dislocation_eV"].tolist(),
         }
 
+    #: Mobile radius beyond r_core for the quick core-energy cell, Angstrom.
+    #: With radii sampled to 5 A inside the mobile radius, this leaves four
+    #: radii (r_core, +2, +4, +6 A) on the plateau.
+    CORE_ENERGY_MARGIN_A = 12.0
+
+    @classmethod
+    def core_energy_cell(
+        cls, material_id: str, dislocation: str, *, paper_cell: bool = False, core_radius: float | None = None
+    ) -> dict:
+        """Monopole cell for :meth:`calculate_core_energy`.
+
+        The paper's cell (``paper_cell=True``) or the quick cell: the paper's
+        line length with a mobile radius of ``QUICK_RADIUS`` (40 A), enlarged to
+        ``r_core + CORE_ENERGY_MARGIN_A`` when the core radius (``core_radius``,
+        else the paper's) needs it, e.g. CoTi a<111> edge (r_core 36 A).
+
+        Returns:
+            dict: ``line_length``, ``radius`` and ``boundary_width`` in Angstrom.
+        """
+        from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, b2_monopole_cell
+
+        try:
+            cell = dict(b2_monopole_cell(material_id, dislocation, quick=not paper_cell))
+        except KeyError:
+            cell = {"line_length": 20.0, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
+        r_core = core_radius
+        if r_core is None:
+            r_core = LA_ROSA_2025_CORE_RADII_A.get(material_id, {}).get(dislocation)
+        if not paper_cell and r_core is not None:
+            cell["radius"] = max(float(cell["radius"]), float(r_core) + cls.CORE_ENERGY_MARGIN_A)
+        return cell
+
     def calculate_core_energy(
         self,
         dislocation: str,
@@ -690,7 +722,9 @@ class B2Workflow:
             elastic_constants: 6x6 elastic constants in GPa.
             lattice_constant: Lattice constant in Angstrom; defaults to the crystal's.
             paper_cell: Use the paper's 28 nm cell (Table A.7, ~0.5 M atoms)
-                instead of the quick 40 Angstrom cell with the paper's line length.
+                instead of the quick cell (paper's line length, mobile radius
+                40 Angstrom or r_core + 12 Angstrom if larger; see
+                :meth:`core_energy_cell`).
             cell: ``radius``, ``line_length`` and ``boundary_width`` (Angstrom)
                 of the monopole, overriding ``paper_cell``.
             radii: Radii ``R`` in Angstrom; default every 2 Angstrom from 4 to
@@ -710,7 +744,7 @@ class B2Workflow:
             ``E_atm_eV_per_A`` and ``E_core_curve_eV_per_A``, the plateau spread,
             the cell size and, for registered compounds, the paper's values.
         """
-        from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, DislocationMonopole, b2_monopole_cell
+        from atomdefectkit.dislocation import DislocationMonopole
 
         a0 = self.crystal.lattice_constant if lattice_constant is None else float(lattice_constant)
         material = self.crystal.to_material()
@@ -718,10 +752,7 @@ class B2Workflow:
             material, a0, elastic_constants, self.calculator, dislocation, working_dir=self.working_dir
         )
         if cell is None:
-            try:
-                cell = b2_monopole_cell(material.id, dislocation, quick=not paper_cell)
-            except KeyError:
-                cell = {"line_length": 20.0, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
+            cell = self.core_energy_cell(material.id, dislocation, paper_cell=paper_cell, core_radius=core_radius)
         atoms = monopole.build(**cell, partial_separation=partial_separation)
         relaxed = monopole.relax(fmax=fmax, max_steps=max_steps, relax_line_length=relax_line_length)
         relaxed.write(monopole.path("relaxed.extxyz"))
@@ -752,7 +783,11 @@ class B2Workflow:
         curve = e_atm - pre_log * np.log(radii / r_core)
         plateau = curve[radii >= r_core]
         if plateau.size == 0:
-            raise ValueError(f"core_radius {r_core} A is beyond the largest radius {radii[-1]} A.")
+            raise ValueError(
+                f"{dislocation}: core_radius {r_core:g} A is beyond the largest sampled radius "
+                f"{radii[-1]:g} A (mobile radius {radius:g} A). Use a larger cell "
+                "(--core-cell paper, or cell={'radius': ...}) or pass radii that reach past r_core."
+            )
         pd.DataFrame(
             {"radius_A": radii, "E_atm_eV_per_A": e_atm, "E_core_eV_per_A": curve}
         ).to_csv(monopole.path("core_energy.csv"), index=False)
