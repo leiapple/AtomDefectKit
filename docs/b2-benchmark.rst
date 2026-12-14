@@ -104,7 +104,7 @@ Main options:
 ========================  =========  =============================================
 Option                    Default    Meaning
 ========================  =========  =============================================
-``--steps``               all but   subset of ``elastic,apb,gamma_surface,``
+``--steps``               all but    subset of ``elastic,apb,gamma_surface,``
                           peierls    ``gamma_paths,peierls,core_energy``
                                      (elastic always runs; ``peierls`` is
                                      experimental and must be requested)
