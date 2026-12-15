@@ -28,7 +28,7 @@ Contents
    conventions
    outputs
    b2
-   b2-benchmark
+   b2-grace
    interaction
    examples
    api

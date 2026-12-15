@@ -25,8 +25,8 @@ from ase.constraints import FixAtoms
 
 from atomdefectkit.bulk import check_cubic_stability
 from atomdefectkit.materials import (
-    B2_MONOPOLE_CELLS_NM,
-    B2_MONOPOLE_MOBILE_RADIUS_NM,
+    LA_ROSA_2025_MOBILE_RADIUS_NM,
+    LA_ROSA_2025_MONOPOLE_CELLS,
     DislocationGeometry,
     Material,
     resolve_material,
@@ -46,7 +46,7 @@ PROTOTYPE_BOUNDARY_WIDTH = QUICK_BOUNDARY_WIDTH
 
 
 @renamed_kwargs(prototype="quick")
-def b2_monopole_cell(material_id: str, geometry_name: str, quick: bool = False) -> dict:
+def la_rosa_2025_cell(material_id: str, geometry_name: str, quick: bool = False) -> dict:
     """Return the monopole cell of La Rosa et al. 2025 (Table A.7) as builder keyword arguments.
 
     The cell is square in the paper, so the mobile radius is 28 nm and the
@@ -61,13 +61,13 @@ def b2_monopole_cell(material_id: str, geometry_name: str, quick: bool = False) 
         KeyError: If the paper has no cell for this material and geometry.
     """
     try:
-        line_nm, glide_nm, normal_nm = B2_MONOPOLE_CELLS_NM[material_id][geometry_name]
+        line_nm, glide_nm, normal_nm = LA_ROSA_2025_MONOPOLE_CELLS[material_id][geometry_name]
     except KeyError:
-        known = ", ".join(sorted(B2_MONOPOLE_CELLS_NM))
-        raise KeyError(f"No B2 monopole cell for {material_id!r} / {geometry_name!r}. Materials: {known}.") from None
+        known = ", ".join(sorted(LA_ROSA_2025_MONOPOLE_CELLS))
+        raise KeyError(f"No La Rosa 2025 cell for {material_id!r} / {geometry_name!r}. Materials: {known}.") from None
     if quick:
         return {"line_length": 10.0 * line_nm, "radius": QUICK_RADIUS, "boundary_width": QUICK_BOUNDARY_WIDTH}
-    radius = 10.0 * B2_MONOPOLE_MOBILE_RADIUS_NM
+    radius = 10.0 * LA_ROSA_2025_MOBILE_RADIUS_NM
     half_width = 10.0 * min(glide_nm, normal_nm) / 2.0
     return {"line_length": 10.0 * line_nm, "radius": radius, "boundary_width": half_width - radius}
 
@@ -339,7 +339,7 @@ class DislocationMonopole(CalculatorWorkflow):
             except PropertyNotImplementedError:
                 raise NotImplementedError(
                     f"{type(self.calculator).__name__} gives no per-atom energies; "
-                    "energy_profile needs a calculator that does (e.g. load_eam, GRACE, EMT)."
+                    "energy_profile needs a calculator that does (e.g. LAMMPS, EMT)."
                 ) from None
         centre = np.mean(self.core_positions, axis=0)[:2]
         reference_xy = base.positions[:, :2] - centre

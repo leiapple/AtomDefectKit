@@ -9,7 +9,6 @@ EXPECTED_MODELS = {
     "grace",
     "mace",
     "mattersim",
-    "nep",
     "nequip",
     "nequix",
     "pace",

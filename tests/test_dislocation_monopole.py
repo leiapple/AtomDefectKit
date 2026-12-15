@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from ase.calculators.emt import EMT
 
-from atomdefectkit.dislocation import DislocationMonopole, b2_monopole_cell
+from atomdefectkit.dislocation import DislocationMonopole, la_rosa_2025_cell
 from atomdefectkit.materials import B2, B2_DISLOCATIONS, DislocationGeometry
 
 A0 = 2.88
@@ -42,11 +42,11 @@ def test_geometry_validation():
         )
 
 
-def test_b2_monopole_cell_matches_reference():
-    cell = b2_monopole_cell("NiAl", "screw_-111_110")
+def test_la_rosa_cell_matches_table_a7():
+    cell = la_rosa_2025_cell("NiAl", "screw_-111_110")
     assert cell == pytest.approx({"line_length": 20.0, "radius": 280.0, "boundary_width": 20.0})
     with pytest.raises(KeyError):
-        b2_monopole_cell("W", "screw_-111_110")
+        la_rosa_2025_cell("W", "screw_-111_110")
 
 
 def test_unknown_geometry_name(tmp_path):

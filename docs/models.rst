@@ -90,12 +90,8 @@ Backend-specific notes
    and elastic-property calculations.
 
 ``grace``
-   Foundation models are selected with ``model_name``; see :doc:`b2-benchmark`
-   for downloading them.
-
-``nep``
-   NEP89 (``model_name="nep89"``, the default) or any NEP file in the legacy
-   GPUMD layout via ``model_path``. Runs on the CPU through calorine.
+   Foundation models are selected with ``model_name``; see :doc:`b2-grace`
+   for downloading and caching them.
 
 Every backend runs through the same ``atomdefectkit`` command
 (:doc:`examples`).

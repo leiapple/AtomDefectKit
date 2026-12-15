@@ -24,7 +24,7 @@ extras are therefore mutually exclusive: install one backend per
 environment. The extras are
 
 ``7net``, ``chgnet``, ``fairchem``, ``grace``, ``mace``,
-``mattersim``, ``nep``, ``nequip``, ``nequix``, ``pace``, ``upet``.
+``mattersim``, ``nequip``, ``nequix``, ``pace``, ``upet``.
 
 :doc:`models` lists each backend's parameters.
 
@@ -84,19 +84,8 @@ Backend notes
    with ``--model-params '{"potential_file": "/path/to/potential.yaml"}'``.
 
 ``grace``
-   Foundation models are downloaded on first use; see :doc:`b2-benchmark` for
-   downloading them.
-
-``nep``
-   NEP potentials from GPUMD through calorine's ``CPUNEP`` calculator (CPU
-   only; ``--device`` is ignored). calorine ships as a source distribution, so
-   the install compiles a small C++ extension and needs a C++ compiler. The
-   NEP89 foundation model is downloaded from the GPUMD repository on first use
-   into ``~/.cache/atomdefectkit/nep`` (or ``$ATOMDEFECTKIT_CACHE/nep``) and
-   checked against a SHA-256 checksum. On compute nodes without internet,
-   download it on a login node first, for example with
-   ``python -c "from atomdefectkit.models.nep import pretrained_nep_path; print(pretrained_nep_path())"``,
-   or pass a local file with ``--model-params '{"model_path": "/path/to/nep89_20250409.txt"}'``.
+   Foundation models are downloaded on first use; see :doc:`b2-grace` for
+   choosing and caching them.
 
 HPC
 ---

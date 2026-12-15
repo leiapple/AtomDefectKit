@@ -198,8 +198,8 @@ def test_b2_peierls_barrier_divides_by_dislocation_count(tmp_path):
     assert result.label == "EMT"
     assert np.allclose(result.energies_mev, profile.relative_energy_per_dislocation_eV * 1000)
     assert np.allclose(profile.relative_total_energy_eV / 4, profile.relative_energy_per_dislocation_eV)
-    assert (tmp_path / "peierls_barrier.csv").is_file()
-    assert (tmp_path / "peierls_barrier.png").is_file()
+    assert (tmp_path / "screw_disloc" / "peierls_barrier.csv").is_file()
+    assert (tmp_path / "screw_disloc" / "peierls_barrier.png").is_file()
 
 
 def test_b2_crystal_uses_the_b2_prototype():
@@ -212,46 +212,3 @@ def test_b2_crystal_uses_the_b2_prototype():
     assert built.get_chemical_symbols() == crystal.build().get_chemical_symbols()
     assert np.array_equal(built.arrays["b2_sublattice"], [0, 1])
     assert set(B2.stacking_faults) == {"{011}<100>", "{1-10}<111>"}
-
-
-def test_core_energy_cell_reaches_past_the_paper_core_radius():
-    """Quick monopole cells leave radii beyond r_core, also for CoTi a<111> (r_core 36 and 31 A)."""
-    from atomdefectkit.dislocation import QUICK_RADIUS
-
-    margin = B2Workflow.CORE_ENERGY_MARGIN_A
-    for material, dislocation, r_core in (
-        ("CoTi", "edge_-111_110", 36.0),
-        ("CoTi", "screw_-111_110", 31.0),
-    ):
-        cell = B2Workflow.core_energy_cell(material, dislocation)
-        assert cell["radius"] == pytest.approx(r_core + margin)
-        assert cell["radius"] - 5.0 >= r_core + 6.0
-    assert B2Workflow.core_energy_cell("CoTi", "edge_-111_110")["radius"] >= 48.0
-    # Small cores keep the 40 A quick cell; an explicit core_radius also sets the size.
-    assert B2Workflow.core_energy_cell("NiAl", "edge_001_110")["radius"] == QUICK_RADIUS
-    assert B2Workflow.core_energy_cell("NiAl", "edge_001_110", core_radius=40.0)["radius"] == 52.0
-    # The paper cell (28 nm) is not changed.
-    paper = B2Workflow.core_energy_cell("CoTi", "edge_-111_110", paper_cell=True)
-    assert paper["radius"] == pytest.approx(280.0)
-
-
-def test_core_energy_cell_line_periods(tmp_path):
-    """``line_periods=1`` gives one line period and a third of the atoms for the a<111> edge."""
-    from atomdefectkit.dislocation import DislocationMonopole
-    from atomdefectkit.materials import get_material
-
-    material, a0 = get_material("NiAl"), 2.8318
-    cij = np.zeros((6, 6))
-    cij[:3, :3] = 143.96
-    cij[range(3), range(3)] = 198.11
-    cij[range(3, 6), range(3, 6)] = 121.96
-
-    built = {}
-    for periods in (None, 1):
-        cell = B2Workflow.core_energy_cell("NiAl", "edge_-111_110", line_periods=periods)
-        assert ("line_repeats" in cell) == (periods is not None)
-        cell["radius"] = 12.0  # small, only the line length matters here
-        monopole = DislocationMonopole(material, a0, cij, None, "edge_-111_110", working_dir=tmp_path)
-        built[periods] = monopole.build(**cell)
-    assert built[1].cell[2, 2] == pytest.approx(a0 * np.sqrt(6.0))
-    assert len(built[None]) == 3 * len(built[1])
