@@ -17,11 +17,17 @@ from ase.formula import Formula
 
 from atomdefectkit.materials.b2 import (
     B2,
+    B2_APB_POSITION,
     B2_COMPOUNDS,
     B2_DISLOCATIONS,
+    B2_GAMMA_PATHS,
+    B2_GAMMA_SURFACE_PLANE,
+    B2_GAMMA_SURFACE_VECTORS,
+    B2_MONOPOLE_CELLS_NM,
+    B2_MONOPOLE_MOBILE_RADIUS_NM,
     B2_STACKING_FAULTS,
-    LA_ROSA_2025_MOBILE_RADIUS_NM,
-    LA_ROSA_2025_MONOPOLE_CELLS,
+    LA_ROSA_2025_CORE_ENERGIES_EV_PER_A,
+    LA_ROSA_2025_CORE_RADII_A,
     build_b2,
 )
 from atomdefectkit.materials.base import (
@@ -56,8 +62,14 @@ from atomdefectkit.materials.bcc import (
 
 __all__ = [
     "B2",
+    "B2_APB_POSITION",
     "B2_COMPOUNDS",
     "B2_DISLOCATIONS",
+    "B2_GAMMA_PATHS",
+    "B2_GAMMA_SURFACE_PLANE",
+    "B2_GAMMA_SURFACE_VECTORS",
+    "B2_MONOPOLE_CELLS_NM",
+    "B2_MONOPOLE_MOBILE_RADIUS_NM",
     "B2_STACKING_FAULTS",
     "BCC",
     "BCC_INITIAL_A0",
@@ -67,8 +79,8 @@ __all__ = [
     "BCC_STACKING_FAULTS",
     "BCC_SURFACE_H_SITES",
     "BCC_SURFACE_TETRAHEDRAL_SITES",
-    "LA_ROSA_2025_MOBILE_RADIUS_NM",
-    "LA_ROSA_2025_MONOPOLE_CELLS",
+    "LA_ROSA_2025_CORE_ENERGIES_EV_PER_A",
+    "LA_ROSA_2025_CORE_RADII_A",
     "MATERIAL_REGISTRY",
     "PROTOTYPE_REGISTRY",
     "CrystalPrototype",

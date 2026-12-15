@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### B2 foundation-model workflow
+
+- NEP backend (from main, PR #11): `load_model("nep")` with the NEP89 foundation
+  model through calorine `CPUNEP`; it gives per-atom energies, so core energies work.
+- `gamma_surface.GammaSurfaceWorkflow` and `results.GammaSurface`: 2D gamma
+  surfaces with the tilt-cell method; `plotting.plot_gamma_surface`.
+- `B2Workflow.calculate_gamma_surface`, `calculate_gamma_paths`,
+  `calculate_apb_energy` and `calculate_peierls_barrier`; `b2.cubic_elastic_summary`.
+- `quadrupole`: periodic dislocation quadrupoles for the four (110) B2
+  dislocations, used for fixed-cell NEB Peierls barriers. Default layout is the
+  standard (checkerboard) quadrupole with the cores on different glide planes;
+  the NEB end point is the relaxed start point translated by one Peierls period
+  (`translated_endpoint`), after a scan over core start offsets, and
+  `locate_cores` tracks both cores along the path.
+- `scripts/run_b2_foundation.py`: one command for all steps, writes `summary.json`.
+- The quick core-energy cell grows to `r_core + 12 A` when the paper's core radius
+  needs it (CoTi a<111>: r_core 36 and 31 A), so the plateau is sampled;
+  `B2Workflow.core_energy_cell` returns the cell.
+- `--core-line-periods N` (`line_periods` in `B2Workflow.calculate_core_energy`)
+  sets the monopole length in lattice periods along the line; 1 is the smallest
+  cell.
+- Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
+  monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the
+  `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in
+  `materials.LA_ROSA_2025_CORE_RADII_A` and `LA_ROSA_2025_CORE_ENERGIES_EV_PER_A`.
+- `utils.eam.load_eam` returns `PerAtomEAM`, which also gives per-atom energies,
+  so core energies work with EAM.
+- `scripts/run_b2_dislocations.py` is renamed `scripts/run_b2_eam_test.py` and
+  uses `load_eam` only (no LAMMPS path).
+- `scripts/run_b2_grace.py` is removed; `scripts/run_b2_foundation.py` covers it.
+- The GRACE loader returns per-atom energies too (the model's `atomic_energy`
+  output), so core energies work with GRACE foundation models.
+- `B2PeierlsBarrier` writes straight into its working directory (no
+  `screw_disloc/` layer); B2 barriers land in `peierls_barrier/<name>/`.
+- Docs: new `docs/b2-benchmark.rst` (fresh install to results, paper reference
+  values); `docs/b2-grace.rst` removed; README shortened.
+
 Cleanup from the redundancy, naming and documentation review (Part A). Old
 argument names still work for now and raise a `DeprecationWarning`; removed
 aliases and helpers are listed below with their replacements.
@@ -94,7 +131,7 @@ aliases and helpers are listed below with their replacements.
 | `phonon_band_structure`, `calculate_phonon_dispersion`, `PhononResult` | `labels_path` | `band_path` |
 | `run_benchmark` | `workflow` | `calculator` |
 | `steps.step_options` | function | `merged_step_options` |
-| `dislocation.la_rosa_2025_cell` | `prototype` | `quick` |
+| `dislocation.la_rosa_2025_cell` (now `b2_monopole_cell`) | `prototype` | `quick` |
 | `dislocation.PROTOTYPE_RADIUS`, `PROTOTYPE_BOUNDARY_WIDTH` | constants | `QUICK_RADIUS`, `QUICK_BOUNDARY_WIDTH` |
 | `results.miller_key`, `data.miller_label` | functions | `miller_json_key`, `miller_file_label` |
 | `TractionSeparationWorkflow.run_h_separation`, `plot_h_separation`, `add_hydrogen_sites`, `generate_tetra_sites` | methods | `run_adsorbate_separation`, `plot_adsorbate_separation`, `add_adsorbates`, `generate_adsorption_sites` |
@@ -123,6 +160,11 @@ aliases and helpers are listed below with their replacements.
   `requirements/eqv3.txt`, the `eqv3` entry in the CLI `--model` choices, and
   `examples/eqv3_adsorption.py` (formerly `scripts/run_test_eqv3_adsorption.py`).
   Use the `fairchem` backend for OMat24-family models.
+- Names after authors, replaced by physical names without aliases:
+  `dislocation.la_rosa_2025_cell` (use `b2_monopole_cell`),
+  `materials.LA_ROSA_2025_MONOPOLE_CELLS` (use `B2_MONOPOLE_CELLS_NM`) and
+  `materials.LA_ROSA_2025_MOBILE_RADIUS_NM` (use `B2_MONOPOLE_MOBILE_RADIUS_NM`).
+  The source is still cited in their docstrings.
 
 ### Other
 

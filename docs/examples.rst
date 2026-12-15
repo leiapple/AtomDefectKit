@@ -51,13 +51,14 @@ Other scripts
    Overlays one or more finished runs on the packaged DFT data
    (:doc:`workflows`).
 
-``scripts/run_b2_grace.py``
-   B2 bulk properties, gamma lines and an optional Peierls barrier with a
-   GRACE model (:doc:`b2-grace`).
+``scripts/run_b2_foundation.py``
+   The B2 benchmark: elastic constants, APB energy, (110) gamma surface and
+   paths, quadrupole Peierls barriers and monopole core energies, with any
+   model backend or an EAM file (:doc:`b2-benchmark`).
 
-``scripts/run_b2_dislocations.py``
-   La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential
-   (:doc:`b2`).
+``scripts/run_b2_eam_test.py``
+   La Rosa et al. (2025) B2 edge and screw monopoles with an EAM potential:
+   DD maps and E_atm(R) for checking against the paper (:doc:`b2`).
 
 Notebooks
 ---------

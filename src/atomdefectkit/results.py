@@ -349,6 +349,114 @@ class StackingFaultCurve:
         return float(np.min(energies[1:-1]))
 
 
+@dataclass
+class GammaSurface:
+    """Two-dimensional generalized stacking-fault energy (gamma surface).
+
+    The upper half of a slab is translated by ``u * vectors[0] + v * vectors[1]``
+    for fractional coordinates ``u, v`` in ``[0, 1]``. Both in-plane vectors are
+    periods of the slip plane, so the surface is periodic and the last row and
+    column repeat the first.
+
+    Args:
+        u: Fractional coordinates along ``vectors[0]``, shape ``(n_u + 1,)``.
+        v: Fractional coordinates along ``vectors[1]``, shape ``(n_v + 1,)``.
+        energies: Energies in J/m^2 relative to the unfaulted slab, shape
+            ``(n_u + 1, n_v + 1)``.
+        vectors: In-plane period vectors in Angstrom, shape ``(2, 3)``, in the
+            oriented slab frame (fault-plane normal along z).
+        plane: Slip-plane Miller index.
+        directions: Miller indices of the two in-plane vectors.
+        label: Optional label, e.g. the model name.
+    """
+
+    u: np.ndarray
+    v: np.ndarray
+    energies: np.ndarray
+    vectors: np.ndarray
+    plane: tuple | None = None
+    directions: tuple | None = None
+    label: str | None = None
+
+    CSV_COLUMNS: ClassVar[tuple[str, ...]] = ("u", "v", "x_A", "y_A", "energy_J_per_m2")
+
+    def __post_init__(self) -> None:
+        self.u = np.asarray(self.u, dtype=float)
+        self.v = np.asarray(self.v, dtype=float)
+        self.energies = np.asarray(self.energies, dtype=float)
+        self.vectors = np.asarray(self.vectors, dtype=float)
+        if self.energies.shape != (len(self.u), len(self.v)):
+            raise ValueError("energies must have shape (len(u), len(v)).")
+        if self.vectors.shape != (2, 3):
+            raise ValueError("vectors must have shape (2, 3).")
+
+    def cartesian_grid(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return the in-plane Cartesian ``x, y`` grids in Angstrom, shaped like ``energies``."""
+        uu, vv = np.meshgrid(self.u, self.v, indexing="ij")
+        points = uu[..., None] * self.vectors[0] + vv[..., None] * self.vectors[1]
+        return points[..., 0], points[..., 1]
+
+    def energy_at(self, u: float, v: float) -> float:
+        """Interpolate the energy in J/m^2 at fractional ``(u, v)``, using periodicity."""
+        from scipy.interpolate import RegularGridInterpolator
+
+        interpolator = RegularGridInterpolator((self.u, self.v), self.energies)
+        return float(interpolator([[u % 1.0, v % 1.0]])[0])
+
+    def line(self, start, end, n_points: int = 41) -> StackingFaultCurve:
+        """Cut a straight path through the surface, e.g. ``(0, 0)`` to ``(0.5, 0.5)``.
+
+        Args:
+            start: Fractional ``(u, v)`` start point.
+            end: Fractional ``(u, v)`` end point.
+            n_points: Number of points along the path.
+
+        Returns:
+            StackingFaultCurve: Interpolated energies in J/m^2 against the
+            normalized reaction coordinate.
+        """
+        start = np.asarray(start, dtype=float)
+        end = np.asarray(end, dtype=float)
+        coords = np.linspace(0.0, 1.0, n_points)
+        energies = [self.energy_at(*(start + t * (end - start))) for t in coords]
+        return StackingFaultCurve.from_arrays(coords, energies, label=self.label)
+
+    @property
+    def max_energy(self) -> float:
+        """Return the largest energy on the grid in J/m^2."""
+        return float(self.energies.max())
+
+    def to_csv(self, path) -> str:
+        """Write one row per grid point: ``u, v, x_A, y_A, energy_J_per_m2``."""
+        uu, vv = np.meshgrid(self.u, self.v, indexing="ij")
+        x, y = self.cartesian_grid()
+        values = (uu, vv, x, y, self.energies)
+        return write_csv(path, {name: value.ravel() for name, value in zip(self.CSV_COLUMNS, values, strict=True)})
+
+    @classmethod
+    def from_csv(cls, path, vectors, label=None, plane=None, directions=None) -> GammaSurface:
+        """Read a surface written by :meth:`to_csv`; ``vectors`` are the in-plane periods in Angstrom."""
+        data = read_csv(path)
+        u = np.unique(data["u"])
+        v = np.unique(data["v"])
+        energies = np.full((len(u), len(v)), np.nan)
+        iu = np.searchsorted(u, data["u"])
+        iv = np.searchsorted(v, data["v"])
+        energies[iu, iv] = data["energy_J_per_m2"]
+        return cls(u, v, energies, vectors, plane=plane, directions=directions, label=label)
+
+    def to_dict(self) -> dict:
+        """Return the surface as plain lists for JSON output."""
+        return {
+            "plane": None if self.plane is None else list(self.plane),
+            "directions": None if self.directions is None else [list(d) for d in self.directions],
+            "vectors_A": self.vectors.tolist(),
+            "u": self.u.tolist(),
+            "v": self.v.tolist(),
+            "energy_J_per_m2": self.energies.tolist(),
+        }
+
+
 def midpoint_tractions(separations, energies, area) -> tuple[np.ndarray, np.ndarray]:
     """Return normal tractions of an opening path by finite differences.
 
