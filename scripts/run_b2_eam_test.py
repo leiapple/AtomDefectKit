@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--eam", type=Path, required=True, help="eam/alloy potential file")
     parser.add_argument("--output-dir", "--out", dest="output_dir", type=Path, default=Path("b2_dislocations"))
     parser.add_argument("--paper-cell", action="store_true", help="use the paper's 28 nm cells")
+    parser.add_argument("--line-periods", type=int, default=None, help="cell length in lattice periods along the line")
     parser.add_argument("--fmax", type=float, default=0.005)
     parser.add_argument("--max-steps", "--steps", dest="max_steps", type=int, default=5000)
     parser.add_argument(
@@ -66,6 +67,9 @@ def main():
         label = name if separation is None else f"{name}_split{separation:g}"
         workflow = DislocationMonopole(material, a0, cij, calc, name, working_dir=args.output_dir / label)
         cell = b2_monopole_cell(material.id, name, quick=not args.paper_cell)
+        if args.line_periods is not None:
+            cell = {"radius": cell["radius"], "boundary_width": cell["boundary_width"],
+                    "line_repeats": args.line_periods}
         atoms = workflow.build(**cell, partial_separation=separation)
         relaxed = workflow.relax(fmax=args.fmax, max_steps=args.max_steps)
         relaxed.write(workflow.path("relaxed.extxyz"))

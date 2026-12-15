@@ -122,6 +122,10 @@ Option                    Default    Meaning
                                      Angstrom if larger, e.g. 48 Angstrom for
                                      CoTi a<111> edge) or ``paper``
                                      (28 nm, ~0.5 M atoms)
+``--core-line-periods``   paper      monopole length in lattice periods along
+                                     the line; default is the paper's length
+                                     (15 to 22 Angstrom, 3 to 6 periods); 1 is
+                                     the smallest cell
 ``--core-fmax``           1e-2       force tolerance for the monopoles
 ``--core-split N=S``                 start dislocation N as two partials S
                                      Angstrom apart, repeatable

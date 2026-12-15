@@ -661,7 +661,13 @@ class B2Workflow:
 
     @classmethod
     def core_energy_cell(
-        cls, material_id: str, dislocation: str, *, paper_cell: bool = False, core_radius: float | None = None
+        cls,
+        material_id: str,
+        dislocation: str,
+        *,
+        paper_cell: bool = False,
+        core_radius: float | None = None,
+        line_periods: int | None = None,
     ) -> dict:
         """Monopole cell for :meth:`calculate_core_energy`.
 
@@ -669,9 +675,12 @@ class B2Workflow:
         line length with a mobile radius of ``QUICK_RADIUS`` (40 A), enlarged to
         ``r_core + CORE_ENERGY_MARGIN_A`` when the core radius (``core_radius``,
         else the paper's) needs it, e.g. CoTi a<111> edge (r_core 36 A).
+        ``line_periods`` replaces the paper's line length by that many lattice
+        periods along the line.
 
         Returns:
-            dict: ``line_length``, ``radius`` and ``boundary_width`` in Angstrom.
+            dict: ``radius`` and ``boundary_width`` in Angstrom, and
+            ``line_length`` in Angstrom or ``line_repeats`` (periods).
         """
         from atomdefectkit.dislocation import QUICK_BOUNDARY_WIDTH, QUICK_RADIUS, b2_monopole_cell
 
@@ -684,6 +693,9 @@ class B2Workflow:
             r_core = LA_ROSA_2025_CORE_RADII_A.get(material_id, {}).get(dislocation)
         if not paper_cell and r_core is not None:
             cell["radius"] = max(float(cell["radius"]), float(r_core) + cls.CORE_ENERGY_MARGIN_A)
+        if line_periods is not None:
+            cell.pop("line_length", None)
+            cell["line_repeats"] = int(line_periods)
         return cell
 
     def calculate_core_energy(
@@ -697,6 +709,7 @@ class B2Workflow:
         radii: Sequence[float] | None = None,
         core_radius: float | None = None,
         partial_separation: float | None = None,
+        line_periods: int | None = None,
         fmax: float = 0.01,
         max_steps: int = 5000,
         relax_line_length: bool = True,
@@ -734,6 +747,10 @@ class B2Workflow:
                 levels off (within 0.02 eV/Angstrom of its outer mean).
             partial_separation: Start an a<111> dislocation as two partials this
                 far apart (Angstrom); ``None`` builds the compact core.
+            line_periods: Cell length in lattice periods along the line, instead
+                of the paper's line length (15 to 22 Angstrom). 1 gives the
+                smallest cell; the core then cannot vary along the line. Not
+                used when ``cell`` is given.
             fmax: Force tolerance for the relaxation, eV/Angstrom.
             max_steps: Maximum optimizer steps.
             relax_line_length: Relax the cell length along the line, as in the paper.
@@ -752,7 +769,8 @@ class B2Workflow:
             material, a0, elastic_constants, self.calculator, dislocation, working_dir=self.working_dir
         )
         if cell is None:
-            cell = self.core_energy_cell(material.id, dislocation, paper_cell=paper_cell, core_radius=core_radius)
+            cell = self.core_energy_cell(material.id, dislocation, paper_cell=paper_cell, core_radius=core_radius,
+                                         line_periods=line_periods)
         atoms = monopole.build(**cell, partial_separation=partial_separation)
         relaxed = monopole.relax(fmax=fmax, max_steps=max_steps, relax_line_length=relax_line_length)
         relaxed.write(monopole.path("relaxed.extxyz"))

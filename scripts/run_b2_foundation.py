@@ -100,6 +100,10 @@ def parse_args(argv=None):
         "--core-cell", default="quick", choices=("quick", "paper"),
         help="Monopole cell for core energies: quick (40 A mobile radius) or paper (28 nm, ~0.5 M atoms).",
     )
+    parser.add_argument(
+        "--core-line-periods", type=int, default=None, metavar="N",
+        help="Monopole length in lattice periods along the line (default: the paper's, 15-22 A; 1 is the smallest).",
+    )
     parser.add_argument("--core-fmax", type=float, default=1e-2, help="Force tolerance for the monopoles, eV/A.")
     parser.add_argument(
         "--core-split", action="append", default=[], metavar="NAME=SEP",
@@ -207,6 +211,7 @@ def run_material(name: str, args) -> dict:
                 summary["core_energy"][dislocation] = workflow.calculate_core_energy(
                     dislocation, cij, lattice_constant=a0, paper_cell=args.core_cell == "paper",
                     partial_separation=args.core_split.get(dislocation), fmax=args.core_fmax,
+                    line_periods=args.core_line_periods,
                 )
             except NotImplementedError as error:  # the calculator gives no per-atom energies
                 summary["core_energy"][dislocation] = {"error": str(error)}

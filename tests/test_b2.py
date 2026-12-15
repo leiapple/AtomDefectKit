@@ -233,3 +233,25 @@ def test_core_energy_cell_reaches_past_the_paper_core_radius():
     # The paper cell (28 nm) is not changed.
     paper = B2Workflow.core_energy_cell("CoTi", "edge_-111_110", paper_cell=True)
     assert paper["radius"] == pytest.approx(280.0)
+
+
+def test_core_energy_cell_line_periods(tmp_path):
+    """``line_periods=1`` gives one line period and a third of the atoms for the a<111> edge."""
+    from atomdefectkit.dislocation import DislocationMonopole
+    from atomdefectkit.materials import get_material
+
+    material, a0 = get_material("NiAl"), 2.8318
+    cij = np.zeros((6, 6))
+    cij[:3, :3] = 143.96
+    cij[range(3), range(3)] = 198.11
+    cij[range(3, 6), range(3, 6)] = 121.96
+
+    built = {}
+    for periods in (None, 1):
+        cell = B2Workflow.core_energy_cell("NiAl", "edge_-111_110", line_periods=periods)
+        assert ("line_repeats" in cell) == (periods is not None)
+        cell["radius"] = 12.0  # small, only the line length matters here
+        monopole = DislocationMonopole(material, a0, cij, None, "edge_-111_110", working_dir=tmp_path)
+        built[periods] = monopole.build(**cell)
+    assert built[1].cell[2, 2] == pytest.approx(a0 * np.sqrt(6.0))
+    assert len(built[None]) == 3 * len(built[1])

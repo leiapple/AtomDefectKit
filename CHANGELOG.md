@@ -20,6 +20,9 @@
 - The quick core-energy cell grows to `r_core + 12 A` when the paper's core radius
   needs it (CoTi a<111>: r_core 36 and 31 A), so the plateau is sampled;
   `B2Workflow.core_energy_cell` returns the cell.
+- `--core-line-periods N` (`line_periods` in `B2Workflow.calculate_core_energy`)
+  sets the monopole length in lattice periods along the line; 1 is the smallest
+  cell.
 - Core energies in the B2 benchmark: `B2Workflow.calculate_core_energy` (relaxed
   monopole, `E_atm(R) - E(beta) ln(R / r_core)`, paper r_core by default) and the
   `core_energy` step of `run_b2_foundation.py`. Paper core radii and energies in
