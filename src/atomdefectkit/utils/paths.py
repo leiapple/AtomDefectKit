@@ -8,6 +8,21 @@ directory itself and is used once, when a workflow sets up ``working_dir``.
 from __future__ import annotations
 
 import os
+from pathlib import Path
+
+
+def model_cache_dir(backend: str) -> Path:
+    """Return the folder that holds the downloaded model files of one backend.
+
+    ``$ATOMDEFECTKIT_CACHE/<backend>`` if that variable is set, otherwise
+    ``$XDG_CACHE_HOME/atomdefectkit/<backend>`` or ``~/.cache/atomdefectkit/<backend>``.
+    """
+    root = os.environ.get("ATOMDEFECTKIT_CACHE")
+    if root:
+        return Path(root).expanduser() / backend
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".cache"
+    return base / "atomdefectkit" / backend
 
 
 def ensure_working_dir(working_dir=".", *parts) -> str:

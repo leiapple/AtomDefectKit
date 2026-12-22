@@ -97,6 +97,15 @@ Backend-specific notes
    NEP89 (``model_name="nep89"``, the default) or any NEP file in the legacy
    GPUMD layout via ``model_path``. Runs on the CPU through calorine.
 
+``dpa``
+   DPA4-Neo trained on OMat24 is the default. ``model_name`` also selects the
+   Nano, Mini, Air and Plus sizes or a multi-task DPA-3 model, whose branch is
+   set with ``head`` (default ``Omat24``). ``freeze=True`` compiles a DPA4
+   checkpoint when it is loaded, which takes up to a minute and pays off in long
+   runs. ``model_name="DPA-4.1C-Air-OAM"`` is a small, fast model for large
+   dislocation cells; use it with ``freeze=True``, which also compresses it. The network runs in single precision. DeePMD-kit fixes the device when
+   it is first loaded, so use one device per Python process.
+
 Every backend runs through the same ``atomdefectkit`` command
 (:doc:`examples`).
 

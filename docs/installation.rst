@@ -23,7 +23,7 @@ versions of NumPy, PyTorch, TensorFlow, JAX or CUDA helper packages. The
 extras are therefore mutually exclusive: install one backend per
 environment. The extras are
 
-``7net``, ``chgnet``, ``fairchem``, ``grace``, ``mace``,
+``7net``, ``chgnet``, ``dpa``, ``fairchem``, ``grace``, ``mace``,
 ``mattersim``, ``nep``, ``nequip``, ``nequix``, ``pace``, ``upet``.
 
 :doc:`models` lists each backend's parameters.
@@ -97,6 +97,16 @@ Backend notes
    download it on a login node first, for example with
    ``python -c "from atomdefectkit.models.nep import pretrained_nep_path; print(pretrained_nep_path())"``,
    or pass a local file with ``--model-params '{"model_path": "/path/to/nep89_20250409.txt"}'``.
+
+``dpa``
+   DPA models through DeePMD-kit 3.2.1 or later (PyTorch backend). Pretrained
+   models are downloaded on first use into ``~/.cache/atomdefectkit/dpa`` (or
+   ``$ATOMDEFECTKIT_CACHE/dpa``) and checked against a SHA-256 checksum. On
+   compute nodes without internet, download the model on a login node first with
+   ``python -c "from atomdefectkit.models.dpa import pretrained_dpa_path; print(pretrained_dpa_path())"``,
+   or pass a local file with ``--model-params '{"model_path": "/path/to/model.pt"}'``.
+   The DPA4-OMat24 weights have a CC-BY-NC-4.0 (non-commercial) license;
+   DPA-4.1C-Air-OAM is CC-BY-4.0.
 
 HPC
 ---

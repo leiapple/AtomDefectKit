@@ -63,6 +63,10 @@ MODEL_PRESETS = {
         "device": "cpu",
         "label": "NEP89",
     },
+    "dpa": {
+        "params": {"model_name": "DPA4-Neo-OMat24-v20260805"},
+        "label": "DPA4-Neo-OMAT",
+    },
     "pace": {
         "params": {},
         "label": "ACE",

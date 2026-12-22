@@ -5,6 +5,7 @@ import atomdefectkit
 EXPECTED_MODELS = {
     "7net",
     "chgnet",
+    "dpa",
     "fairchem",
     "grace",
     "mace",

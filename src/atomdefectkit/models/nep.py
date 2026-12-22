@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from atomdefectkit.registry import register_model
+from atomdefectkit.utils.paths import model_cache_dir
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +45,7 @@ def nep_cache_dir() -> Path:
     ``$ATOMDEFECTKIT_CACHE/nep`` if that variable is set, otherwise
     ``$XDG_CACHE_HOME/atomdefectkit/nep`` or ``~/.cache/atomdefectkit/nep``.
     """
-    root = os.environ.get("ATOMDEFECTKIT_CACHE")
-    if root:
-        return Path(root).expanduser() / "nep"
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".cache"
-    return base / "atomdefectkit" / "nep"
+    return model_cache_dir("nep")
 
 
 def _sha256(path: Path) -> str:

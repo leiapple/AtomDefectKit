@@ -12,7 +12,7 @@ Documentation: [atomdefectkit.readthedocs.io](https://atomdefectkit.readthedocs.
 ## Install
 
 One MLIP backend per environment (the extras are `7net`, `chgnet`,
-`fairchem`, `grace`, `mace`, `mattersim`, `nep`, `nequip`, `nequix`, `pace`, `upet`):
+`dpa`, `fairchem`, `grace`, `mace`, `mattersim`, `nep`, `nequip`, `nequix`, `pace`, `upet`):
 
 ```bash
 git clone https://github.com/leiapple/AtomDefectKit.git

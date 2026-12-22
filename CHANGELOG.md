@@ -4,6 +4,11 @@
 
 ### B2 foundation-model workflow
 
+- DPA backend: `load_model("dpa")` with DPA4-Neo (OMat24) by default, through
+  DeePMD-kit; other DPA4-OMat24 sizes, DPA-4.1C-Air-OAM and the multi-task
+  DPA-3 models by name.
+  It gives per-atom energies, so core energies work, and lengthens the cell along
+  non-periodic directions, which DeePMD-kit would otherwise treat as periodic.
 - NEP backend (from main, PR #11): `load_model("nep")` with the NEP89 foundation
   model through calorine `CPUNEP`; it gives per-atom energies, so core energies work.
 - `gamma_surface.GammaSurfaceWorkflow` and `results.GammaSurface`: 2D gamma

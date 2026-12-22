@@ -135,7 +135,9 @@ Option                    Default    Meaning
 Unregistered B2 compounds need ``--initial-a0``, e.g.
 ``--material CuZn --initial-a0 2.95``. Other backends:
 ``--model mace --model-param model_task=omat_pbe``; NEP89 on CPU:
-``uv sync --extra nep`` and ``--model nep --device cpu``.
+``uv sync --extra nep`` and ``--model nep --device cpu``; DPA4:
+``uv sync --extra dpa`` and ``--model dpa``, or for the faster DPA-4.1C
+``--model dpa --model-param model_name=DPA-4.1C-Air-OAM --model-param freeze=true``.
 
 For a SLURM job, put the same command in a batch script with
 ``--device cuda`` and one GPU. The Peierls step is experimental in this
